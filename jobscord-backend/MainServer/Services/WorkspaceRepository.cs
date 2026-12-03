@@ -69,10 +69,10 @@ public class WorkspaceRepository(IConfiguration config)
     {
         await using var conn = new NpgsqlConnection(_connStr);
         const string sql = """
-            SELECT u.id AS Id, u.login AS Login, u.name AS Name, u.avatar_url AS AvatarUrl
+            SELECT u.id AS Id, u.github_username AS Login, u.display_name AS Name, u.github_avatar_url AS AvatarUrl
             FROM workspace_members m JOIN users u ON u.id = m.user_id
             WHERE m.workspace_id = @WorkspaceId
-            ORDER BY u.login;
+            ORDER BY u.github_username;
             """;
         return await conn.QueryAsync<UserDto>(sql, new { WorkspaceId = workspaceId });
     }
