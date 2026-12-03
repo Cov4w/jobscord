@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <title>jobscord RtcServer 테스트</title>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/microsoft-signalr/8.0.7/signalr.min.js"></script>
+  <style>
+    body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 760px; margin: 24px auto; padding: 0 16px; color: #222; }
+    .box { border: 1px solid #ddd; border-radius: 8px; padding: 14px; margin-bottom: 14px; background: #fafafa; }
+    .box h3 { margin: 0 0 10px 0; font-size: 15px; }
+    input, select, button { padding: 7px 10px; margin: 3px 2px; border: 1px solid #ccc; border-radius: 5px; font-size: 13px; }
+    button { background: #2563eb; color: #fff; border: none; cursor: pointer; }
+    button:hover { background: #1d4ed8; }
+    button.secondary { background: #4b5563; }
+    button.secondary:hover { background: #374151; }
+    #status { font-weight: bold; margin-left: 8px; }
+    #log { background: #18181b; color: #e4e4e7; height: 320px; overflow-y: auto; padding: 12px; font-family: monospace; font-size: 13px; line-height: 1.5; border-radius: 8px; }
+  </style>
+</head>
+<body>
+  <h2>jobscord RtcServer 실시간 채팅 테스트</h2>
+
+  <div class="box">
+    <h3>1. 계정 선택 & SignalR 연결</h3>
+    <select id="userSelect" onchange="syncDmTarget()">
+      <option value="11111111-1111-1111-1111-111111111111">Alice (1111...)</option>
+      <option value="22222222-2222-2222-2222-222222222222">Bob (2222...)</option>
+    </select>
+    <button onclick="connect()">토큰 발급 & 연결</button>
+    <span id="status">⚪ 미연결</span>
+  </div>
+
+  <div class="box">
+    <h3>2. 워크스페이스 단체 채팅</h3>
+    <input id="wsId" value="aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa" style="width: 310px;" />
+    <button onclick="joinWorkspace()">방 입장 (Join)</button>
+    <button class="secondary" onclick="loadWorkspaceHistory()">이전 내역 조회</button><br/>
+    <input id="wsMsg" placeholder="단체 메시지 입력 후 Enter" style="width: 420px;" onkeydown="if(event.key==='Enter') sendWorkspaceMsg()" />
+    <button onclick="sendWorkspaceMsg()">전송</button>
+  </div>
+
+  <div class="box">
+    <h3>3. 1:1 다이렉트 메시지 (DM)</h3>
+    상대방:
+    <select id="dmTarget">
+      <option value="22222222-2222-2222-2222-222222222222">Bob (2222...)</option>
+      <option value="11111111-1111-1111-1111-111111111111">Alice (1111...)</option>
+    </select>
+    <button class="secondary" onclick="loadDmHistory()">DM 내역 조회 (읽음 처리)</button><br/>
+    <input id="dmMsg" placeholder="1:1 DM 입력 후 Enter" style="width: 420px;" onkeydown="if(event.key==='Enter') sendDm()" />
+    <button onclick="sendDm()">전송</button>
+  </div>
+
+  <div id="log"></div>
+
+  <script>
+    const API_BASE = "http://localhost:5001";
+    let connection = null;
+    let jwtToken = "";
+
+    function log(text) {
+      const el = document.getElementById("log");
+      el.innerHTML += `[${new Date().toLocaleTimeString()}] ${text}<br/>`;
+      el.scrollTop = el.scrollHeight;
+    }
+
+    function syncDmTarget() {
+      const me = document.getElementById("userSelect").value;
+      document.getElementById("dmTarget").value =
+        me.startsWith("1111")
+          ? "22222222-2222-2222-2222-222222222222"
+          : "11111111-1111-1111-1111-111111111111";
+    }
+
+    async function connect() {
+      try {
+        if (connection) {
+          await connection.stop();
+        }
+
+        const userId = document.getElementById("userSelect").value;
+        const res = await fetch(`${API_BASE}/dev/token/${userId}`);
+        if (!res.ok) throw new Error(`토큰 발급 실패: ${res.status}`);
+
+        const data = await res.json();
+        jwtToken = data.token;
+        log(`🔑 임시 JWT 발급 완료 (${userId.slice(0, 8)}...)`);
+
+        connection = new signalR.HubConnectionBuilder()
+          .withUrl(`${API_BASE}/hubs/chat?access_token=${encodeURIComponent(jwtToken)}`)
+          .withAutomaticReconnect()
+          .build();
+
+        connection.on("ReceiveWorkspaceMessage", (msg) => {
+          log(`📢 [단체] ${msg.senderId.slice(0, 8)}: ${msg.content} (id:${msg.id})`);
+        });
+
+        connection.on("ReceiveDirectMessage", (msg) => {
+          log(`📩 [DM] ${msg.senderId.slice(0, 8)} → ${msg.receiverId.slice(0, 8)}: ${msg.content} (id:${msg.id})`);
+        });
+
+        connection.onclose(() => {
+          document.getElementById("status").innerText = "🔴 연결 끊김";
+        });
+
+        await connection.start();
+        document.getElementById("status").innerText = "🟢 연결됨";
+        log("✅ SignalR Hub 연결 성공");
+      } catch (err) {
+        log(`❌ 연결 오류: ${err.message}`);
+      }
+    }
+
+    async function joinWorkspace() {
+      if (!connection) return alert("먼저 연결 버튼을 누르세요.");
+      try {
+        const wsId = document.getElementById("wsId").value.trim();
+        await connection.invoke("JoinWorkspace", wsId);
+        log(`🚪 워크스페이스 입장 완료 (${wsId.slice(0, 8)}...)`);
+      } catch (err) {
+        log(`❌ 입장 실패: ${err.message}`);
+      }
+    }
+
+    async function sendWorkspaceMsg() {
+      if (!connection) return alert("먼저 연결 버튼을 누르세요.");
+      const input = document.getElementById("wsMsg");
+      const content = input.value.trim();
+      if (!content) return;
+
+      try {
+        const wsId = document.getElementById("wsId").value.trim();
+        await connection.invoke("SendWorkspaceMessage", wsId, content);
+        input.value = "";
+      } catch (err) {
+        log(`❌ 단체 메시지 전송 실패: ${err.message}`);
+      }
+    }
+
+    async function loadWorkspaceHistory() {
+      if (!jwtToken) return alert("먼저 연결 버튼을 누르세요.");
+      try {
+        const wsId = document.getElementById("wsId").value.trim();
+        const res = await fetch(`${API_BASE}/api/messages/workspace/${wsId}?limit=50`, {
+          headers: { "Authorization": `Bearer ${jwtToken}` }
+        });
+        if (!res.ok) throw new Error(`조회 실패: ${res.status}`);
+
+        const list = await res.json();
+        log(`📜 [단체 이전 내역 ${list.length}건]`);
+        list.forEach(m => log(`   - (${m.id}) ${m.senderId.slice(0, 8)}: ${m.content}`));
+      } catch (err) {
+        log(`❌ 내역 조회 오류: ${err.message}`);
+      }
+    }
+
+    async function sendDm() {
+      if (!connection) return alert("먼저 연결 버튼을 누르세요.");
+      const input = document.getElementById("dmMsg");
+      const content = input.value.trim();
+      if (!content) return;
+
+      try {
+        const receiverId = document.getElementById("dmTarget").value;
+        await connection.invoke("SendDirectMessage", receiverId, content);
+        input.value = "";
+      } catch (err) {
+        log(`❌ DM 전송 실패: ${err.message}`);
+      }
+    }
+
+    async function loadDmHistory() {
+      if (!jwtToken) return alert("먼저 연결 버튼을 누르세요.");
+      try {
+        const otherId = document.getElementById("dmTarget").value;
+        const res = await fetch(`${API_BASE}/api/messages/dm/${otherId}?limit=50`, {
+          headers: { "Authorization": `Bearer ${jwtToken}` }
+        });
+        if (!res.ok) throw new Error(`조회 실패: ${res.status}`);
+
+        const list = await res.json();
+        log(`📜 [DM 이전 내역 ${list.length}건 - 읽음 처리 완료]`);
+        list.forEach(m => log(`   - (${m.id}) ${m.senderId.slice(0, 8)} → ${m.receiverId.slice(0, 8)}: ${m.content} [read:${m.isRead}]`));
+      } catch (err) {
+        log(`❌ DM 조회 오류: ${err.message}`);
+      }
+    }
+  </script>
+</body>
+</html>
