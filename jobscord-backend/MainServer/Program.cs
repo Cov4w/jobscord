@@ -3,6 +3,7 @@ using System.Security.Claims;
 using AspNet.Security.OAuth.GitHub;
 using MainServer.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.HttpOverrides;
 
 // .env 파일 내용을 환경변수로 등록 (builder 생성 전에 호출해야 Configuration에 반영됨)
 // GitHub__ClientId 처럼 "__" 로 쓰면 Configuration["GitHub:ClientId"] 로 읽힘
@@ -95,6 +96,14 @@ builder.Services.AddSingleton<WorkspaceRepository>();
 builder.Services.AddSingleton<JwtTokenService>();
 
 var app = builder.Build();
+
+var forwardedHeadersOptions = new ForwardedHeadersOptions
+{
+    ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
+};
+forwardedHeadersOptions.KnownNetworks.Clear();
+forwardedHeadersOptions.KnownProxies.Clear();
+app.UseForwardedHeaders(forwardedHeadersOptions);
 
 if (!app.Environment.IsDevelopment())
 {
