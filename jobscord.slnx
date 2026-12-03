@@ -1,0 +1,5 @@
+<Solution>
+  <Folder Name="/jobscord-backend/">
+    <Project Path="jobscord-backend/RtcServer/RtcServer.csproj" />
+  </Folder>
+</Solution>
