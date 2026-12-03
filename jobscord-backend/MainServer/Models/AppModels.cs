@@ -2,7 +2,7 @@ namespace MainServer.Models;
 
 public record UserDto(Guid Id, string Login, string? Name, string? AvatarUrl);
 
-public record WorkspaceDto(Guid Id, string Name, Guid OwnerId, DateTimeOffset CreatedAt);
+public record WorkspaceDto(Guid Id, string Name, Guid OwnerId, DateTime CreatedAt);
 
 public record CreateWorkspaceRequest(string Name);
 
