@@ -1,0 +1,70 @@
+using System.Text.Json.Serialization;
+
+namespace MainServer.Models
+{
+	// GET /user 응답 중 필요한 필드만
+	// (추후 UserDB 저장 대상: Id, Login, HtmlUrl)
+	public class GitHubUser
+	{
+		[JsonPropertyName("id")]
+		public long Id { get; set; }
+
+		[JsonPropertyName("login")]
+		public string Login { get; set; } = "";
+
+		[JsonPropertyName("name")]
+		public string? Name { get; set; }
+
+		[JsonPropertyName("html_url")]
+		public string HtmlUrl { get; set; } = "";
+
+		[JsonPropertyName("avatar_url")]
+		public string? AvatarUrl { get; set; }
+
+		[JsonPropertyName("public_repos")]
+		public int PublicRepos { get; set; }
+
+		[JsonPropertyName("total_private_repos")]
+		public int? TotalPrivateRepos { get; set; }
+	}
+
+	// GET /user/repos 응답 항목 중 필요한 필드만
+	public class GitHubRepo
+	{
+		[JsonPropertyName("id")]
+		public long Id { get; set; }
+
+		[JsonPropertyName("name")]
+		public string Name { get; set; } = "";
+
+		[JsonPropertyName("full_name")]
+		public string FullName { get; set; } = "";
+
+		[JsonPropertyName("html_url")]
+		public string HtmlUrl { get; set; } = "";
+
+		[JsonPropertyName("description")]
+		public string? Description { get; set; }
+
+		[JsonPropertyName("language")]
+		public string? Language { get; set; }
+
+		[JsonPropertyName("private")]
+		public bool Private { get; set; }
+
+		[JsonPropertyName("fork")]
+		public bool Fork { get; set; }
+
+		[JsonPropertyName("stargazers_count")]
+		public int StargazersCount { get; set; }
+
+		[JsonPropertyName("updated_at")]
+		public DateTimeOffset UpdatedAt { get; set; }
+	}
+
+	public class GitHubReposViewModel
+	{
+		public GitHubUser User { get; set; } = new();
+		public IReadOnlyList<GitHubRepo> Repos { get; set; } = [];
+	}
+}
