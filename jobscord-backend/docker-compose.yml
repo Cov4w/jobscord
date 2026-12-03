@@ -1,0 +1,49 @@
+services:
+  postgres:
+    image: pgvector/pgvector:pg17
+    container_name: jobscord-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: jobscord
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+      POSTGRES_DB: jobscord_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U jobscord -d jobscord_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  main_server:
+    build:
+      context: ./MainServer
+      dockerfile: Dockerfile
+    container_name: jobscord-main
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "5000:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  rtc_server:
+    build:
+      context: ./RtcServer
+      dockerfile: Dockerfile
+    container_name: jobscord-rtc
+    restart: unless-stopped
+    env_file:
+      - .env
+    ports:
+      - "5001:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  pgdata:
