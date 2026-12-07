@@ -11,7 +11,7 @@ namespace MainServer.Controllers;
 [ApiController]
 [Route("api/github")]
 [Authorize]
-public class GitHubController(GitHubApiService gitHub) : ControllerBase
+public sealed class GitHubController(IGitHubApiService gitHub) : ControllerBase
 {
     // 로그인한 사용자의 GitHub 프로필 + 레포 목록
     [HttpGet("repos")]
