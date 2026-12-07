@@ -1,22 +1,27 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
+using Jobscord.Shared.Extensions;
+using Jobscord.Shared.Options;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.IdentityModel.Tokens;
 using RtcServer.Hubs;
+using RtcServer.Options;
+using RtcServer.Repositories;
 
 DotNetEnv.Env.TraversePath().Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
-// 1. CORS 설정
+builder.Services.AddJobscordCore(builder.Configuration);
+
+// 1. CORS 설정 (appsettings / 환경변수로 관리)
+var corsOptions = builder.Configuration.GetSection(CorsOptions.SectionName).Get<CorsOptions>() ?? new CorsOptions();
 builder.Services.AddCors(options =>
 {
     options.AddPolicy("AllowFrontend", policy =>
     {
-        policy.WithOrigins(
-                  "http://localhost:5173", "http://localhost:3000",
-                  "http://localhost:5088", "https://localhost:7008") // MainServer 웹 화면
+        policy.WithOrigins(corsOptions.AllowedOrigins)
               .AllowAnyHeader()
               .AllowAnyMethod()
               .AllowCredentials();
@@ -24,9 +29,14 @@ builder.Services.AddCors(options =>
 });
 
 // 2. JWT 인증 설정
-var jwtKey = builder.Configuration["Jwt:SecretKey"]!;
-var jwtIssuer = builder.Configuration["Jwt:Issuer"]!;
-var jwtAudience = builder.Configuration["Jwt:Audience"]!;
+var jwtOptions = builder.Configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+if (string.IsNullOrWhiteSpace(jwtOptions.SecretKey)
+    || string.IsNullOrWhiteSpace(jwtOptions.Issuer)
+    || string.IsNullOrWhiteSpace(jwtOptions.Audience))
+{
+    throw new InvalidOperationException(
+        "'Jwt:SecretKey', 'Jwt:Issuer', 'Jwt:Audience' 설정이 필요합니다.");
+}
 
 builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
@@ -37,9 +47,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             ValidateAudience = true,
             ValidateLifetime = true,
             ValidateIssuerSigningKey = true,
-            ValidIssuer = jwtIssuer,
-            ValidAudience = jwtAudience,
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey))
+            ValidIssuer = jwtOptions.Issuer,
+            ValidAudience = jwtOptions.Audience,
+            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SecretKey))
         };
 
         // SignalR WebSocket 연결 시 쿼리 스트링(?access_token=...)에서 토큰 추출
@@ -62,9 +72,11 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
 builder.Services.AddAuthorization();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
+builder.Services.AddSingleton<IMessageRepository, MessageRepository>();
 
 var app = builder.Build();
 
+app.UseExceptionHandler();
 app.UseCors("AllowFrontend");
 app.UseAuthentication();
 app.UseAuthorization();
@@ -78,14 +90,14 @@ if (app.Environment.IsDevelopment())
 {
     app.MapGet("/dev/token/{userId:guid}", (Guid userId) =>
     {
-        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtKey));
+        var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtOptions.SecretKey));
         var creds = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
         var token = new JwtSecurityToken(
-            issuer: jwtIssuer,
-            audience: jwtAudience,
+            issuer: jwtOptions.Issuer,
+            audience: jwtOptions.Audience,
             claims: [new Claim(ClaimTypes.NameIdentifier, userId.ToString())],
-            expires: DateTime.UtcNow.AddHours(6),
+            expires: DateTime.UtcNow.AddHours(jwtOptions.ExpirationHours),
             signingCredentials: creds
         );
 
