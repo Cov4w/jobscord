@@ -19,28 +19,30 @@ services:
 
   main_server:
     build:
-      context: ./MainServer
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: MainServer/Dockerfile
     container_name: jobscord-main
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      RtcServer__BaseUrl: ${RtcServer__BaseUrl:-http://localhost:5130}
     ports:
-      - "5000:8080"
+      - "5088:8080"
     depends_on:
       postgres:
         condition: service_healthy
 
   rtc_server:
     build:
-      context: ./RtcServer
-      dockerfile: Dockerfile
+      context: .
+      dockerfile: RtcServer/Dockerfile
     container_name: jobscord-rtc
     restart: unless-stopped
     env_file:
       - .env
     ports:
-      - "5001:8080"
+      - "5130:8080"
     depends_on:
       postgres:
         condition: service_healthy

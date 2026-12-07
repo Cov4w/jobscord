@@ -1,6 +1,8 @@
 <Solution>
   <Folder Name="/jobscord-backend/">
+    <Project Path="jobscord-backend/Jobscord.Shared/Jobscord.Shared.csproj" />
     <Project Path="jobscord-backend/MainServer/MainServer.csproj" />
     <Project Path="jobscord-backend/RtcServer/RtcServer.csproj" />
+    <Project Path="jobscord-backend/Jobscord.Tests/Jobscord.Tests.csproj" />
   </Folder>
 </Solution>

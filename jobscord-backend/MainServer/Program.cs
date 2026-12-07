@@ -1,6 +1,10 @@
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using AspNet.Security.OAuth.GitHub;
+using Jobscord.Shared.Extensions;
+using Jobscord.Shared.Security;
+using MainServer.Options;
+using MainServer.Repositories;
 using MainServer.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.HttpOverrides;
@@ -13,12 +17,27 @@ DotNetEnv.Env.TraversePath().Load();
 var builder = WebApplication.CreateBuilder(args);
 
 builder.Services.AddControllers();
+builder.Services.AddJobscordCore(builder.Configuration);
 
-// .env 파일(GitHub__ClientId, GitHub__ClientSecret)에서 읽음
-// 옵션 람다는 첫 로그인 시점에야 실행되므로, 앱 시작 시 바로 검증하려고 여기서 미리 읽음
-var gitHubClientId = RequireSetting(builder.Configuration, "GitHub:ClientId");
-var gitHubClientSecret = RequireSetting(builder.Configuration, "GitHub:ClientSecret");
-RequireSetting(builder.Configuration, "Jwt:SecretKey"); // RtcServer 접속용 JWT 서명 키
+// 강타입 옵션 등록 및 시작 시 검증
+builder.Services.AddOptions<GitHubOptions>()
+    .Bind(builder.Configuration.GetSection(GitHubOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+builder.Services.AddOptions<RtcServerOptions>()
+    .Bind(builder.Configuration.GetSection(RtcServerOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
+var gitHubOptions = builder.Configuration.GetSection(GitHubOptions.SectionName).Get<GitHubOptions>()
+    ?? new GitHubOptions();
+
+if (string.IsNullOrWhiteSpace(gitHubOptions.ClientId) || string.IsNullOrWhiteSpace(gitHubOptions.ClientSecret))
+{
+    throw new InvalidOperationException(
+        "'GitHub:ClientId' 및 'GitHub:ClientSecret' 설정이 필요합니다. .env 파일에 GitHub__ClientId / GitHub__ClientSecret 값을 추가하세요.");
+}
 
 // ── 인증: 쿠키(로그인 상태 유지) + GitHub OAuth(로그인 수단) ──
 builder.Services
@@ -48,8 +67,8 @@ builder.Services
     })
     .AddGitHub(options =>
     {
-        options.ClientId = gitHubClientId;
-        options.ClientSecret = gitHubClientSecret;
+        options.ClientId = gitHubOptions.ClientId;
+        options.ClientSecret = gitHubOptions.ClientSecret;
 
         // 콜백 경로 (GitHub OAuth App의 Authorization callback URL과 일치해야 함)
         options.CallbackPath = "/signin-github";
@@ -73,17 +92,17 @@ builder.Services
             var name = identity.FindFirst(GitHubAuthenticationConstants.Claims.Name)?.Value;
             var avatarUrl = ctx.User.TryGetProperty("avatar_url", out var a) ? a.GetString() : null;
 
-            var users = ctx.HttpContext.RequestServices.GetRequiredService<UserRepository>();
-            var userId = await users.UpsertGitHubUserAsync(gitHubId, login, name, avatarUrl);
+            var users = ctx.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
+            var userId = await users.UpsertGitHubUserAsync(gitHubId, login, name, avatarUrl, ctx.HttpContext.RequestAborted);
 
-            identity.AddClaim(new Claim(CurrentUser.UserIdClaim, userId.ToString()));
+            identity.AddClaim(new Claim(ClaimsPrincipalExtensions.UserIdClaim, userId.ToString()));
         };
     });
 
 builder.Services.AddAuthorization();
 
 // ── GitHub REST API 호출용 Typed HttpClient ──
-builder.Services.AddHttpClient<GitHubApiService>(client =>
+builder.Services.AddHttpClient<IGitHubApiService, GitHubApiService>(client =>
 {
     client.BaseAddress = new Uri("https://api.github.com/");
     client.DefaultRequestHeaders.UserAgent.Add(new ProductInfoHeaderValue("Jobscord", "1.0")); // GitHub API는 User-Agent 필수
@@ -91,9 +110,9 @@ builder.Services.AddHttpClient<GitHubApiService>(client =>
     client.DefaultRequestHeaders.Add("X-GitHub-Api-Version", "2022-11-28");
 });
 
-builder.Services.AddSingleton<UserRepository>();
-builder.Services.AddSingleton<WorkspaceRepository>();
-builder.Services.AddSingleton<JwtTokenService>();
+builder.Services.AddSingleton<IUserRepository, UserRepository>();
+builder.Services.AddSingleton<IWorkspaceRepository, WorkspaceRepository>();
+builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
 
 var app = builder.Build();
 
@@ -101,9 +120,11 @@ var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
 };
-forwardedHeadersOptions.KnownNetworks.Clear();
+forwardedHeadersOptions.KnownIPNetworks.Clear();
 forwardedHeadersOptions.KnownProxies.Clear();
 app.UseForwardedHeaders(forwardedHeadersOptions);
+
+app.UseExceptionHandler();
 
 if (!app.Environment.IsDevelopment())
 {
@@ -121,15 +142,3 @@ app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "main_server" }));
 
 app.Run();
-
-// 빈 값("")도 설정 누락으로 처리
-static string RequireSetting(IConfiguration config, string key)
-{
-    var value = config[key];
-    if (string.IsNullOrWhiteSpace(value))
-    {
-        throw new InvalidOperationException(
-            $"'{key}' 설정이 없습니다. .env 파일에 {key.Replace(":", "__")}=값 을 추가하세요.");
-    }
-    return value;
-}
