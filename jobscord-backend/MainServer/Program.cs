@@ -7,6 +7,7 @@ using MainServer.Options;
 using MainServer.Repositories;
 using MainServer.Services;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Google;
 using Microsoft.AspNetCore.HttpOverrides;
 
 // .env 파일 내용을 환경변수로 등록 (builder 생성 전에 호출해야 Configuration에 반영됨)
@@ -25,6 +26,11 @@ builder.Services.AddOptions<GitHubOptions>()
     .ValidateDataAnnotations()
     .ValidateOnStart();
 
+builder.Services.AddOptions<MainServer.Options.GoogleOptions>()
+    .Bind(builder.Configuration.GetSection(MainServer.Options.GoogleOptions.SectionName))
+    .ValidateDataAnnotations()
+    .ValidateOnStart();
+
 builder.Services.AddOptions<RtcServerOptions>()
     .Bind(builder.Configuration.GetSection(RtcServerOptions.SectionName))
     .ValidateDataAnnotations()
@@ -39,11 +45,20 @@ if (string.IsNullOrWhiteSpace(gitHubOptions.ClientId) || string.IsNullOrWhiteSpa
         "'GitHub:ClientId' 및 'GitHub:ClientSecret' 설정이 필요합니다. .env 파일에 GitHub__ClientId / GitHub__ClientSecret 값을 추가하세요.");
 }
 
-// ── 인증: 쿠키(로그인 상태 유지) + GitHub OAuth(로그인 수단) ──
+var googleOptions = builder.Configuration.GetSection(MainServer.Options.GoogleOptions.SectionName).Get<MainServer.Options.GoogleOptions>()
+    ?? new MainServer.Options.GoogleOptions();
+
+if (string.IsNullOrWhiteSpace(googleOptions.ClientId) || string.IsNullOrWhiteSpace(googleOptions.ClientSecret))
+{
+    throw new InvalidOperationException(
+        "'Google:ClientId' 및 'Google:ClientSecret' 설정이 필요합니다. .env 파일에 Google__ClientId / Google__ClientSecret 값을 추가하세요.");
+}
+
+// ── 인증: 쿠키(로그인 상태 유지) + Google OAuth(기본 로그인) + GitHub OAuth(기존 유지) ──
 builder.Services
     .AddAuthentication(options =>
     {
-        // 로그인 안 된 요청: 쿠키 핸들러가 받음 → 웹 페이지는 /Account/Login(→ GitHub)으로, /api 는 401
+        // 로그인 안 된 요청: 쿠키 핸들러가 받음 → 웹 페이지는 /Account/Login(→ Google)으로, /api 는 401
         options.DefaultScheme = CookieAuthenticationDefaults.AuthenticationScheme;
         options.DefaultChallengeScheme = CookieAuthenticationDefaults.AuthenticationScheme;
     })
@@ -83,7 +98,7 @@ builder.Services
         // 다른 계정 선택
         options.AdditionalAuthorizationParameters["prompt"] = "select_account";
 
-        // GitHub 로그인 성공 직후: users 테이블에 가입/갱신하고, jobscord 사용자 Id(Guid)를 쿠키 클레임에 추가
+        // GitHub 인증 성공 직후: 프로필 연동 모드면 기존 계정에 연결, 아니면 GitHub 로그인 처리
         options.Events.OnCreatingTicket = async ctx =>
         {
             var identity = ctx.Identity!;
@@ -93,9 +108,55 @@ builder.Services
             var avatarUrl = ctx.User.TryGetProperty("avatar_url", out var a) ? a.GetString() : null;
 
             var users = ctx.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
-            var userId = await users.UpsertGitHubUserAsync(gitHubId, login, name, avatarUrl, ctx.HttpContext.RequestAborted);
+
+            if (ctx.Properties.Items.TryGetValue("link_user_id", out var linkUserIdRaw)
+                && Guid.TryParse(linkUserIdRaw, out var linkUserId))
+            {
+                var linked = await users.LinkGitHubAsync(
+                    linkUserId, gitHubId, login, avatarUrl, ctx.AccessToken, ctx.HttpContext.RequestAborted);
+
+                identity.AddClaim(new Claim(ClaimsPrincipalExtensions.UserIdClaim, linkUserId.ToString()));
+                identity.AddClaim(new Claim("auth_provider", "google"));
+                ctx.Properties.RedirectUri = linked ? "/?linked=github" : "/?error=github_already_linked";
+                return;
+            }
+
+            var userId = await users.UpsertGitHubUserAsync(
+                gitHubId, login, name, avatarUrl, ctx.AccessToken, ctx.HttpContext.RequestAborted);
 
             identity.AddClaim(new Claim(ClaimsPrincipalExtensions.UserIdClaim, userId.ToString()));
+            identity.AddClaim(new Claim("auth_provider", "github"));
+        };
+    })
+    .AddGoogle(options =>
+    {
+        options.ClientId = googleOptions.ClientId;
+        options.ClientSecret = googleOptions.ClientSecret;
+
+        // 콜백 경로 (Google Cloud Console의 승인된 리디렉션 URI와 일치해야 함)
+        options.CallbackPath = "/signin-google";
+
+        // 다른 계정 선택
+        options.Events.OnRedirectToAuthorizationEndpoint = ctx =>
+        {
+            ctx.Response.Redirect(ctx.RedirectUri + "&prompt=select_account");
+            return Task.CompletedTask;
+        };
+
+        // Google 로그인 성공 직후: users 테이블에 가입/갱신하고, jobscord 사용자 Id(Guid)를 쿠키 클레임에 추가
+        options.Events.OnCreatingTicket = async ctx =>
+        {
+            var identity = ctx.Identity!;
+            var googleId = identity.FindFirst(ClaimTypes.NameIdentifier)!.Value;
+            var email = identity.FindFirst(ClaimTypes.Email)?.Value ?? $"google-{googleId}";
+            var name = identity.FindFirst(ClaimTypes.Name)?.Value;
+            var avatarUrl = ctx.User.TryGetProperty("picture", out var p) ? p.GetString() : null;
+
+            var users = ctx.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
+            var userId = await users.UpsertGoogleUserAsync(googleId, email, name, avatarUrl, ctx.HttpContext.RequestAborted);
+
+            identity.AddClaim(new Claim(ClaimsPrincipalExtensions.UserIdClaim, userId.ToString()));
+            identity.AddClaim(new Claim("auth_provider", "google"));
         };
     });
 

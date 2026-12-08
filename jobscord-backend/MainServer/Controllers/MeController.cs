@@ -26,7 +26,19 @@ public sealed class MeController(
         var me = await users.GetAsync(userId, ct);
         if (me is null) return Unauthorized();
 
-        return Ok(new MeResponse(me, rtcOptions.Value.BaseUrl));
+        var gitHubLink = await users.GetGitHubLinkAsync(userId, ct);
+        return Ok(new MeResponse(me, rtcOptions.Value.BaseUrl, gitHubLink));
+    }
+
+    // 프로필 설정에서 GitHub 계정 연동 해제
+    [HttpDelete("github")]
+    public async Task<IActionResult> UnlinkGitHub(CancellationToken ct)
+    {
+        var unlinked = await users.UnlinkGitHubAsync(User.GetRequiredUserId(), ct);
+        if (!unlinked)
+            return BadRequest(new { message = "Google 계정이 연결된 상태에서만 GitHub 연동을 해제할 수 있습니다." });
+
+        return NoContent();
     }
 
     // RtcServer(SignalR / 메시지 API) 접속용 JWT 발급

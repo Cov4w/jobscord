@@ -1,8 +1,8 @@
 using System.Net;
+using Jobscord.Shared.Security;
 using MainServer.Models;
+using MainServer.Repositories;
 using MainServer.Services;
-using Microsoft.AspNetCore.Authentication;
-using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -11,18 +11,20 @@ namespace MainServer.Controllers;
 [ApiController]
 [Route("api/github")]
 [Authorize]
-public sealed class GitHubController(IGitHubApiService gitHub) : ControllerBase
+public sealed class GitHubController(
+    IGitHubApiService gitHub,
+    IUserRepository users) : ControllerBase
 {
-    // 로그인한 사용자의 GitHub 프로필 + 레포 목록
+    // 로그인(또는 프로필 연동)한 사용자의 GitHub 프로필 + 레포 목록
     [HttpGet("repos")]
     public async Task<IActionResult> Repos(CancellationToken ct)
     {
-        // 현재는 인증 쿠키에 저장된 토큰 사용 (SaveTokens = true)
-        // TODO: UserDB에 토큰을 저장하게 되면 DB에서 사용자 토큰 조회로 교체
-        var accessToken = await HttpContext.GetTokenAsync("access_token");
+        var userId = User.GetRequiredUserId();
+        var accessToken = await users.GetGitHubAccessTokenAsync(userId, ct);
+
         if (string.IsNullOrEmpty(accessToken))
         {
-            return await ReLogin();
+            return BadRequest(new { message = "프로필 설정에서 GitHub 계정을 연동해 주세요." });
         }
 
         try
@@ -40,14 +42,7 @@ public sealed class GitHubController(IGitHubApiService gitHub) : ControllerBase
         catch (HttpRequestException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
         {
             // 사용자가 GitHub에서 앱 권한을 취소했거나 토큰이 무효화된 경우
-            return await ReLogin();
+            return BadRequest(new { message = "GitHub 연동이 만료되었거나 권한이 취소되었습니다. 프로필 설정에서 다시 연동해 주세요." });
         }
-    }
-
-    // 쿠키를 지우고 401 → 웹 화면이 로그인 화면으로 이동
-    private async Task<IActionResult> ReLogin()
-    {
-        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        return Unauthorized();
     }
 }

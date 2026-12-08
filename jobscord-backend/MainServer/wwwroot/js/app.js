@@ -1,9 +1,10 @@
 // Jobscord 웹 클라이언트
-//  - MainServer (이 페이지를 서빙): GitHub 로그인(쿠키), 내 정보, 사용자/워크스페이스 관리, RtcServer용 JWT 발급
+//  - MainServer (이 페이지를 서빙): Google/GitHub 로그인(쿠키), 내 정보, 사용자/워크스페이스 관리, RtcServer용 JWT 발급
 //  - RtcServer (RtcServer:BaseUrl): SignalR 실시간 채팅(/hubs/chat) + 이전 메시지 조회(/api/messages)
 
 const state = {
   me: null,               // { id, login, name, avatarUrl }
+  github: { connected: false, username: null, avatarUrl: null },
   rtcUrl: "",
   token: null,            // { token, expiresAt }
   connection: null,
@@ -108,6 +109,7 @@ async function boot() {
   try {
     const me = await api("/api/me");
     state.me = me.user;
+    state.github = me.gitHub || { connected: false, username: null, avatarUrl: null };
     state.rtcUrl = me.rtcServerUrl.replace(/\/$/, "");
   } catch {
     showScreen("login");
@@ -117,6 +119,15 @@ async function boot() {
   $("me-name").textContent = displayName(state.me);
   $("me-avatar").src = avatarOf(state.me);
   showScreen("app");
+
+  const params = new URLSearchParams(location.search);
+  if (params.get("linked") === "github") {
+    toast("GitHub 계정이 연동되었어요.");
+    history.replaceState({}, "", location.pathname);
+  } else if (params.get("error") === "github_already_linked") {
+    toast("이미 다른 계정에 연동된 GitHub 계정입니다.");
+    history.replaceState({}, "", location.pathname);
+  }
 
   await Promise.all([loadUsers(), loadWorkspaces()]);
   renderRail();
@@ -280,7 +291,7 @@ function renderDmSidebar() {
 
   if (others.length === 0) {
     list.replaceChildren(el("div", { class: "side-empty" },
-      "아직 다른 사용자가 없어요. 팀원이 GitHub로 로그인하면 여기에 표시됩니다."));
+      "아직 다른 사용자가 없어요. 팀원이 로그인하면 여기에 표시됩니다."));
     return;
   }
 
@@ -308,6 +319,8 @@ async function openDm(userId) {
   $("chat-icon").textContent = "@";
   $("chat-title").textContent = displayName(user);
   $("chat-sub").textContent = user ? `@${user.login}` : "";
+  $("chat-repo-link").classList.add("hidden");
+  $("btn-repo-edit").classList.add("hidden");
   $("composer-input").placeholder = `@${displayName(user)}에게 메시지 보내기`;
   showView("chat");
 
@@ -330,11 +343,29 @@ async function openWorkspace(id) {
   $("chat-icon").textContent = "#";
   $("chat-title").textContent = ws.name;
   $("chat-sub").textContent = "";
+  renderWorkspaceRepo(ws);
   $("composer-input").placeholder = `#${ws.name}에 메시지 보내기`;
   showView("chat");
 
   renderMembers(id);
   await loadHistory(() => rtcApi(`/api/messages/workspace/${id}?limit=50`), id);
+}
+
+function renderWorkspaceRepo(ws) {
+  const link = $("chat-repo-link");
+  const btn = $("btn-repo-edit");
+  btn.classList.remove("hidden");
+
+  if (ws.repositoryUrl) {
+    link.href = ws.repositoryUrl;
+    link.textContent = ws.repositoryUrl.replace(/^https?:\/\//i, "");
+    link.title = ws.repositoryUrl;
+    link.classList.remove("hidden");
+    btn.textContent = "레포 수정";
+  } else {
+    link.classList.add("hidden");
+    btn.textContent = "레포 연동";
+  }
 }
 
 async function renderMembers(id) {
@@ -506,11 +537,54 @@ $("gh-filter").addEventListener("input", () => state.repos && renderRepos());
 function openModal() {
   $("modal-error").textContent = "";
   $("create-name").value = "";
+  $("create-repo").value = "";
   $("join-id").value = "";
   $("modal").classList.remove("hidden");
   $("create-name").focus();
 }
 function closeModal() { $("modal").classList.add("hidden"); }
+
+function openRepoModal() {
+  if (state.view?.type !== "workspace") return;
+  const ws = state.workspaces.find((w) => w.id === state.view.id);
+  if (!ws) return;
+
+  $("modal-repo-error").textContent = "";
+  $("repo-url-input").value = ws.repositoryUrl || "";
+  $("modal-repo").classList.remove("hidden");
+  $("repo-url-input").focus();
+}
+function closeRepoModal() { $("modal-repo").classList.add("hidden"); }
+
+function openProfileModal() {
+  if (!state.me) return;
+  $("modal-profile-error").textContent = "";
+  $("profile-avatar").src = avatarOf(state.me);
+  $("profile-name").textContent = displayName(state.me);
+  $("profile-login").textContent = state.me.login || "";
+  renderProfileGitHub();
+  $("modal-profile").classList.remove("hidden");
+}
+function closeProfileModal() { $("modal-profile").classList.add("hidden"); }
+
+function renderProfileGitHub() {
+  const status = $("profile-gh-status");
+  const linkBtn = $("btn-gh-link");
+  const unlinkBtn = $("btn-gh-unlink");
+
+  if (state.github?.connected) {
+    status.replaceChildren(
+      el("span", { class: "status-dot" }),
+      state.github.avatarUrl ? el("img", { class: "avatar sm", src: state.github.avatarUrl, alt: "" }) : null,
+      el("span", {}, `연동됨 (@${state.github.username || "GitHub"})`));
+    linkBtn.classList.add("hidden");
+    unlinkBtn.classList.remove("hidden");
+  } else {
+    status.replaceChildren(el("span", { class: "muted" }, "연동된 GitHub 계정이 없습니다."));
+    linkBtn.classList.remove("hidden");
+    unlinkBtn.classList.add("hidden");
+  }
+}
 
 async function afterWorkspaceAdded(ws) {
   if (!state.workspaces.some((w) => w.id === ws.id)) state.workspaces.push(ws);
@@ -523,13 +597,34 @@ async function afterWorkspaceAdded(ws) {
 $("form-create").addEventListener("submit", async (e) => {
   e.preventDefault();
   try {
+    const repositoryUrl = $("create-repo").value.trim() || null;
     const ws = await api("/api/workspaces", {
       method: "POST",
-      body: JSON.stringify({ name: $("create-name").value }),
+      body: JSON.stringify({ name: $("create-name").value, repositoryUrl }),
     });
     await afterWorkspaceAdded(ws);
   } catch (err) {
     $("modal-error").textContent = err.message;
+  }
+});
+
+$("form-repo").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  if (state.view?.type !== "workspace") return;
+  const wsId = state.view.id;
+  try {
+    const repositoryUrl = $("repo-url-input").value.trim() || null;
+    const updated = await api(`/api/workspaces/${wsId}/repository`, {
+      method: "PUT",
+      body: JSON.stringify({ repositoryUrl }),
+    });
+    const idx = state.workspaces.findIndex((w) => w.id === wsId);
+    if (idx !== -1) state.workspaces[idx] = updated;
+    renderWorkspaceRepo(updated);
+    closeRepoModal();
+    toast(updated.repositoryUrl ? "연동 레포지토리를 저장했어요." : "레포지토리 연동을 해제했어요.");
+  } catch (err) {
+    $("modal-repo-error").textContent = err.message;
   }
 });
 
@@ -548,10 +643,35 @@ $("form-join").addEventListener("submit", async (e) => {
   }
 });
 
+$("btn-gh-unlink").addEventListener("click", async () => {
+  $("modal-profile-error").textContent = "";
+  try {
+    await api("/api/me/github", { method: "DELETE" });
+    state.github = { connected: false, username: null, avatarUrl: null };
+    state.repos = null;
+    renderProfileGitHub();
+    toast("GitHub 연동을 해제했어요.");
+  } catch (err) {
+    $("modal-profile-error").textContent = err.message;
+  }
+});
+
 $("rail-add").addEventListener("click", openModal);
 $("modal-close").addEventListener("click", closeModal);
 $("modal").addEventListener("click", (e) => { if (e.target.id === "modal") closeModal(); });
-document.addEventListener("keydown", (e) => { if (e.key === "Escape") closeModal(); });
+$("btn-repo-edit").addEventListener("click", openRepoModal);
+$("modal-repo-close").addEventListener("click", closeRepoModal);
+$("modal-repo").addEventListener("click", (e) => { if (e.target.id === "modal-repo") closeRepoModal(); });
+$("btn-profile").addEventListener("click", openProfileModal);
+$("modal-profile-close").addEventListener("click", closeProfileModal);
+$("modal-profile").addEventListener("click", (e) => { if (e.target.id === "modal-profile") closeProfileModal(); });
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") {
+    closeModal();
+    closeRepoModal();
+    closeProfileModal();
+  }
+});
 
 $("rail-dm").addEventListener("click", async () => {
   try { await loadUsers(); } catch { /* 기존 목록 사용 */ }
