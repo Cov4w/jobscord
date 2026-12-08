@@ -1,16 +1,48 @@
 using AspNet.Security.OAuth.GitHub;
+using Jobscord.Shared.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.Google;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MainServer.Controllers;
 
 public class AccountController : Controller
 {
-    // GitHub 로그인 시작 → GitHub 인증 페이지로 리다이렉트
-    // 인증이 끝나면 /signin-github 콜백을 미들웨어가 처리하고 returnUrl로 돌아옴
+    // 기본 로그인(Google) → Google 인증 페이지로 리다이렉트
+    // 인증이 끝나면 /signin-google 콜백을 미들웨어가 처리하고 returnUrl로 돌아옴
     [HttpGet("/Account/Login")]
     public IActionResult Login(string? returnUrl = null)
+    {
+        return ChallengeWithScheme(GoogleDefaults.AuthenticationScheme, returnUrl);
+    }
+
+    // 기존 GitHub 로그인 (유지) → GitHub 인증 페이지로 리다이렉트
+    // 인증이 끝나면 /signin-github 콜백을 미들웨어가 처리하고 returnUrl로 돌아옴
+    [HttpGet("/Account/Login/GitHub")]
+    public IActionResult LoginWithGitHub(string? returnUrl = null)
+    {
+        return ChallengeWithScheme(GitHubAuthenticationDefaults.AuthenticationScheme, returnUrl);
+    }
+
+    // 로그인된 사용자의 프로필 설정에서 GitHub 계정 연동
+    [Authorize]
+    [HttpGet("/Account/Link/GitHub")]
+    public IActionResult LinkGitHub(string? returnUrl = null)
+    {
+        if (string.IsNullOrEmpty(returnUrl) || !Url.IsLocalUrl(returnUrl))
+        {
+            returnUrl = "/";
+        }
+
+        var props = new AuthenticationProperties { RedirectUri = returnUrl };
+        props.Items["link_user_id"] = User.GetRequiredUserId().ToString();
+
+        return Challenge(props, GitHubAuthenticationDefaults.AuthenticationScheme);
+    }
+
+    private IActionResult ChallengeWithScheme(string scheme, string? returnUrl)
     {
         if (string.IsNullOrEmpty(returnUrl) || !Url.IsLocalUrl(returnUrl))
         {
@@ -19,10 +51,10 @@ public class AccountController : Controller
 
         return Challenge(
             new AuthenticationProperties { RedirectUri = returnUrl },
-            GitHubAuthenticationDefaults.AuthenticationScheme);
+            scheme);
     }
 
-    // 로그아웃: 쿠키 삭제 (GitHub 자체 로그인 세션은 유지됨)
+    // 로그아웃: 쿠키 삭제 (외부 OAuth 자체 로그인 세션은 유지됨)
     // 웹 화면(정적 페이지)에서 form POST로 호출. 인증 쿠키는 SameSite=Lax 라 다른 사이트의 POST에는 실리지 않음
     [HttpPost("/Account/Logout")]
     public IActionResult Logout()

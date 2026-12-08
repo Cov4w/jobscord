@@ -59,10 +59,12 @@ button, input { font: inherit; color: inherit; }
   padding: 9px 16px; cursor: pointer; text-decoration: none; font-weight: 600; white-space: nowrap;
 }
 .btn:hover { background: var(--accent-hover); }
-.btn-github { background: #f2f3f5; color: #111; width: 100%; padding: 12px; }
-.btn-github:hover { background: #fff; }
+.btn-github, .btn-google { background: #f2f3f5; color: #111; width: 100%; padding: 12px; }
+.btn-github:hover, .btn-google:hover { background: #fff; }
 .btn-ghost { background: transparent; color: var(--muted); }
 .btn-ghost:hover { background: var(--bg-hover); color: var(--text); }
+.btn-danger { background: var(--danger); color: #fff; width: 100%; padding: 10px; }
+.btn-danger:hover { filter: brightness(1.08); }
 .icon-btn {
   background: transparent; border: 0; color: var(--muted); cursor: pointer;
   padding: 6px; border-radius: 6px; display: grid; place-items: center; font-size: 12px;
@@ -144,6 +146,14 @@ input:focus { border-color: var(--accent); }
   height: 52px; padding: 0 20px; display: flex; align-items: center; gap: 10px;
   border-bottom: 1px solid var(--line); font-weight: 700; flex: none;
 }
+.head-spacer { flex: 1; }
+.repo-badge {
+  max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  font-size: 12px; font-weight: 500; color: #9fb4ff; text-decoration: none;
+  border: 1px solid var(--line); background: var(--bg-side); border-radius: 999px;
+  padding: 4px 10px;
+}
+.repo-badge:hover { border-color: var(--accent); color: #fff; }
 .hash { color: var(--muted); font-size: 20px; font-weight: 400; }
 
 /* ── 메시지 ── */
@@ -195,6 +205,16 @@ input:focus { border-color: var(--accent); }
 .modal h3 { margin: 0; }
 .modal label { display: block; font-size: 12px; font-weight: 700; color: var(--muted); margin-bottom: 6px; }
 .row { display: flex; gap: 8px; }
+.col { display: flex; flex-direction: column; gap: 8px; }
+.profile-header { display: flex; align-items: center; gap: 12px; }
+.profile-meta { min-width: 0; }
+.profile-name { font-weight: 700; font-size: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.profile-section {
+  background: var(--bg-main); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 14px; display: flex; flex-direction: column; gap: 12px;
+}
+.profile-gh-row { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.status-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--ok); flex: none; }
 .error { color: var(--danger); margin: 0; min-height: 1em; font-size: 13px; }
 
 .toast {
