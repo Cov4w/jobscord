@@ -1,0 +1,328 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JobsCord 엠비언트 에이전트 다음 단계 실행 계획서</title>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --paper: #ffffff;
+      --navy: #0f172a;
+      --slate: #334155;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --soft: #f8fafc;
+      --primary: #1d4ed8;
+      --primary-bg: #eff6ff;
+      --primary-bd: #bfdbfe;
+      --green: #15803d;
+      --green-bg: #f0fdf4;
+      --green-bd: #bbf7d0;
+      --orange: #c2410c;
+      --orange-bg: #fff7ed;
+      --orange-bd: #fed7aa;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--navy);
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 24px;
+      background: rgba(15, 23, 42, 0.96);
+      color: #cbd5e1;
+    }
+    .toolbar-title { font-weight: 700; font-size: 13px; }
+    .btn {
+      border: 0;
+      background: #2563eb;
+      color: #fff;
+      font: inherit;
+      font-size: 12.8px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    #doc {
+      max-width: 920px;
+      margin: 26px auto 56px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 40px 44px;
+      box-shadow: 0 6px 24px rgba(15, 23, 42, 0.06);
+    }
+
+    header {
+      border-bottom: 3px solid var(--navy);
+      padding-bottom: 16px;
+      margin-bottom: 22px;
+    }
+    .eyebrow {
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--primary);
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+    h1 { margin: 0 0 8px; font-size: 23px; line-height: 1.3; }
+    .meta { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 12.5px; color: var(--muted); }
+    .meta strong { color: var(--navy); }
+
+    .summary {
+      background: var(--primary-bg);
+      border: 1px solid var(--primary-bd);
+      border-left: 5px solid var(--primary);
+      border-radius: 0 10px 10px 0;
+      padding: 14px 18px;
+      margin-bottom: 22px;
+      font-size: 13.8px;
+    }
+
+    h2 {
+      margin: 28px 0 10px;
+      font-size: 17px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    h2 .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 23px;
+      height: 23px;
+      border-radius: 6px;
+      background: var(--navy);
+      color: #fff;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .rationale-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-top: 10px;
+    }
+    .rcard {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: var(--soft);
+    }
+    .rcard h3 {
+      margin: 0 0 6px;
+      font-size: 14px;
+      color: var(--navy);
+    }
+    .rcard p {
+      margin: 0;
+      font-size: 13px;
+      color: var(--slate);
+    }
+    .rcard .metric {
+      display: inline-block;
+      margin-top: 7px;
+      font-size: 11.8px;
+      font-weight: 700;
+      color: var(--primary);
+      background: var(--primary-bg);
+      padding: 2px 8px;
+      border-radius: 999px;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 10px;
+    }
+    th {
+      background: var(--navy);
+      color: #fff;
+      text-align: left;
+      padding: 9px 10px;
+      white-space: nowrap;
+    }
+    td {
+      padding: 10px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 7px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .badge.req { background: var(--primary-bg); color: var(--primary); border: 1px solid var(--primary-bd); }
+    .badge.opt { background: var(--orange-bg); color: var(--orange); border: 1px solid var(--orange-bd); }
+    .badge.core { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-bd); }
+
+    .dod {
+      background: var(--green-bg);
+      border: 1px solid var(--green-bd);
+      border-radius: 10px;
+      padding: 14px 18px;
+      margin-top: 10px;
+    }
+    .dod ul { margin: 0; padding-left: 18px; font-size: 13.3px; }
+    .dod li { margin-bottom: 4px; }
+
+    code {
+      font-family: "JetBrains Mono", ui-monospace, Menlo, monospace;
+      font-size: 0.85em;
+      background: #eef2ff;
+      color: #3730a3;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    footer {
+      margin-top: 28px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 11.8px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 720px) {
+      #doc { padding: 22px 18px; margin: 12px; }
+      .rationale-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      @page { size: A4; margin: 10mm; }
+      body { background: #fff; }
+      .toolbar { display: none; }
+      #doc { margin: 0; border: 0; box-shadow: none; padding: 0; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="toolbar-title">JobsCord · 엠비언트 에이전트 실행 계획서</span>
+    <button class="btn" onclick="window.print()">인쇄 / PDF 저장</button>
+  </div>
+
+  <article id="doc">
+    <header>
+      <div class="eyebrow">Action Plan &amp; Architecture Rationale</div>
+      <h1>JobsCord 엠비언트 에이전트 실전 검증 및 본 서비스 연동 계획서</h1>
+      <div class="meta">
+        <span><strong>작성일</strong> 2026-12-21</span>
+        <span><strong>현재 상태</strong> <code>1217_date_test</code> PoC 검증 완료</span>
+        <span><strong>다음 목표</strong> <code>jobscord</code> 본 서버 · Puzzle UI 통합</span>
+      </div>
+    </header>
+
+    <section class="summary">
+      <strong>핵심 목표</strong> — PoC에서 검증된 <strong>2단계 엠비언트 구조(1차 CPU 경량 ML 게이트 + 2차 대형 LLM 정밀 검증·추출)</strong>를
+      실제 팀 말투로 최종 확인한 뒤, <code>jobscord</code>의 실시간 채팅(SignalR)과 Puzzle UI 승인 창에 연동합니다.
+    </section>
+
+    <section>
+      <h2><span class="num">1</span>이 방향을 선택한 이유 (의사결정 근거)</h2>
+      <div class="rationale-grid">
+        <div class="rcard">
+          <h3>1) 왜 4B LLM 대신 CPU 경량 ML(M5)을 1차 게이트로 쓰는가?</h3>
+          <p>외부 500건 공정 벤치마크에서 기존 <code>Qwen3.5-4b</code>와 정확도·재현율이 통계적으로 완전 동급이면서, 속도와 GPU 자원 부담을 압도적으로 줄였기 때문입니다. 단일 GPU(RTX 3070 8GB)를 2차 대형 모델(Strata)에 온전히 집중할 수 있습니다.</p>
+          <span class="metric">F1 88.97% vs 89.14% (p=1.00) · 184배↑ · VRAM 0GB</span>
+        </div>
+
+        <div class="rcard">
+          <h3>2) 왜 PC2(대형 LLM) 2차 검증·UI 정정을 결합하는가?</h3>
+          <p>경량 ML은 <em>"뭔 오류여 짬뽕이나 먹자"</em> 같은 구어체 반문에서 오탐(FP)할 수 있습니다. 1차에서 누락(FN)하면 복구가 불가능하지만, 오탐은 PC2가 2차 검증으로 차단·정정할 수 있어 <strong>1차는 높은 재현율(92.25%), 2차는 최종 정확도</strong>로 역할을 분담합니다.</p>
+          <span class="metric">PC2 호출률 55.4% (기존 55.2%와 동일)</span>
+        </div>
+
+        <div class="rcard">
+          <h3>3) 왜 지금 '자동 재학습' 대신 '실전 검증 + 조건부 임베딩(M6)'을 택하는가?</h3>
+          <p>무조건 자동 재학습을 붙이면 <strong>선택 편향(FP만 쌓여 Recall 하락)</strong>과 <strong>교사 모델 오류 전파</strong> 위험이 큽니다. 또한 TF-IDF의 적은 데이터·동의어 한계는 재학습이 아니라 <strong>사전학습 임베딩(<code>bge-m3</code>)</strong>으로 풀어야 근본 해결되므로, 실전 말투에서 누락이 클 때만 <code>M6</code>로 교체합니다.</p>
+          <span class="metric">과잉 설계 방지 · 필요 시 RAG 임베딩 재사용</span>
+        </div>
+
+        <div class="rcard">
+          <h3>4) 왜 합성 데이터 튜닝을 멈추고 본 서비스 연동으로 넘어가는가?</h3>
+          <p>합성 5,000건 기준 성능은 이미 포화 상태입니다. 실제 <code>jobscord</code> 채팅방과 승인 창에 붙여야만 <strong>사용자가 직접 승인·반려한 진짜 정답(Gold Label)</strong>이 쌓이고, 이후 고도화의 기준점이 생깁니다.</p>
+          <span class="metric">실제 승인/반려 로그 = 최고 품질 학습 자산</span>
+        </div>
+      </div>
+    </section>
+
+    <section>
+      <h2><span class="num">2</span>3단계 실행 계획</h2>
+      <table>
+        <thead>
+          <tr>
+            <th style="width:95px;">단계</th>
+            <th style="width:175px;">작업 내용</th>
+            <th>구체적 실행 항목</th>
+            <th style="width:110px;">예상 기간</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>Phase 1</strong><br><span class="badge req">필수</span></td>
+            <td><strong>실전 팀 말투 검증</strong></td>
+            <td><code>1217_date_test</code> 웹 UI(<code>--pc1-ml</code>)에서 팀원 실제 채팅 100~200문장 테스트 → 놓친 일정/할 일(FN)과 구어체 오탐(FP) 집계</td>
+            <td>0.5 ~ 1일</td>
+          </tr>
+          <tr>
+            <td><strong>Phase 2</strong><br><span class="badge opt">조건부</span></td>
+            <td><strong>의미 임베딩 <code>M6</code> 보강</strong></td>
+            <td>Phase 1에서 동의어·비유 누락이 잦을 경우에만 <code>bge-m3</code> CPU 임베딩 기반 <code>M6</code> 분류기를 추가 비교·교체 (충분하면 <code>M5</code> 유지)</td>
+            <td>1 ~ 2일</td>
+          </tr>
+          <tr>
+            <td><strong>Phase 3</strong><br><span class="badge core">본 연동</span></td>
+            <td><strong><code>jobscord</code> 서버 · Puzzle UI 통합</strong></td>
+            <td>① <code>ml_pc1 + PC2</code>를 경량 HTTP API(FastAPI)로 분리<br>② <code>RtcServer</code>(<code>ChatHub</code>) 메시지 저장 시 비동기 이벤트 호출<br>③ 추출된 카드를 SignalR로 Puzzle UI <strong>우측 하단 AI 승인 창</strong>에 실시간 표시<br>④ 승인/반려 결과를 DB 및 학습용 골드 로그로 저장</td>
+            <td>3 ~ 5일</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <section>
+      <h2><span class="num">3</span>완료 기준 (Definition of Done)</h2>
+      <div class="dod">
+        <ul>
+          <li><strong>실전 감지 검증</strong>: 팀원 실제 채팅 100건 이상 테스트에서 일정·할 일 누락률(FN) 10% 이하 확인</li>
+          <li><strong>엔드투엔드 연동</strong>: <code>jobscord</code> 채팅방에 일정/할 일 메시지를 입력하면 별도 호출(<code>@ai</code>) 없이 Puzzle UI 승인 창에 카드가 자동 생성되고, 오탐 시 PC2가 자동 차단</li>
+          <li><strong>승인 피드백 확보</strong>: 사용자의 승인/수정/반려 버튼 클릭이 DB에 기록되어 추후 모델 개선의 골드 데이터로 활용 가능</li>
+        </ul>
+      </div>
+    </section>
+
+    <footer>
+      <span>참고 PoC 보고서: <code>1217_date_test/docs/ML_VS_QWEN_VISUAL_REPORT.html</code></span>
+      <span>연동 대상: <code>jobscord/jobscord-backend</code> (RtcServer · MainServer Puzzle UI)</span>
+    </footer>
+  </article>
+</body>
+</html>

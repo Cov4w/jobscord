@@ -1,0 +1,645 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>음성 파이프라인 구조 도식화 (1안 vs 1.5안) 및 SQL 배치 설계</title>
+  <style>
+    :root {
+      --bg: #eef2f6;
+      --paper: #ffffff;
+      --navy: #0f172a;
+      --slate: #334155;
+      --muted: #64748b;
+      --border: #e2e8f0;
+      --soft: #f8fafc;
+      --blue: #2563eb;
+      --blue-bg: #eff6ff;
+      --blue-bd: #bfdbfe;
+      --green: #16a34a;
+      --green-bg: #f0fdf4;
+      --green-bd: #bbf7d0;
+      --orange: #ea580c;
+      --orange-bg: #fff7ed;
+      --orange-bd: #fed7aa;
+      --violet: #7c3aed;
+      --violet-bg: #f5f3ff;
+      --violet-bd: #ddd6fe;
+      --red: #dc2626;
+      --red-bg: #fef2f2;
+      --red-bd: #fecaca;
+    }
+
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      background: var(--bg);
+      color: var(--navy);
+      font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Noto Sans KR", "Malgun Gothic", sans-serif;
+      font-size: 14px;
+      line-height: 1.65;
+    }
+
+    .toolbar {
+      position: sticky;
+      top: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 10px 24px;
+      background: rgba(15, 23, 42, 0.96);
+      color: #cbd5e1;
+    }
+    .toolbar-title { font-weight: 700; font-size: 13px; }
+    .btn {
+      border: 0;
+      background: #2563eb;
+      color: #fff;
+      font: inherit;
+      font-size: 12.8px;
+      font-weight: 600;
+      padding: 6px 14px;
+      border-radius: 7px;
+      cursor: pointer;
+    }
+
+    #doc {
+      max-width: 1040px;
+      margin: 26px auto 60px;
+      background: var(--paper);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 42px 46px;
+      box-shadow: 0 6px 28px rgba(15, 23, 42, 0.06);
+    }
+
+    header {
+      border-bottom: 3px solid var(--navy);
+      padding-bottom: 18px;
+      margin-bottom: 24px;
+    }
+    .eyebrow {
+      font-size: 11.5px;
+      font-weight: 800;
+      letter-spacing: 0.08em;
+      color: var(--blue);
+      text-transform: uppercase;
+      margin-bottom: 5px;
+    }
+    h1 { margin: 0 0 8px; font-size: 24px; line-height: 1.3; }
+    .meta { display: flex; flex-wrap: wrap; gap: 6px 20px; font-size: 12.5px; color: var(--muted); }
+    .meta strong { color: var(--navy); }
+
+    h2 {
+      margin: 32px 0 10px;
+      font-size: 18px;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 6px;
+    }
+    h2 .num {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      background: var(--navy);
+      color: #fff;
+      font-size: 12px;
+      flex-shrink: 0;
+    }
+
+    .desc { margin: 0 0 12px; color: var(--slate); font-size: 13.5px; }
+
+    .diagram-box {
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 16px;
+      background: #fff;
+      margin-bottom: 14px;
+    }
+    .diagram-box svg { display: block; width: 100%; height: auto; }
+    .caption {
+      margin-top: 8px;
+      font-size: 12px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .grid-2 {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 14px;
+      margin-top: 10px;
+    }
+    .card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 14px 16px;
+      background: var(--soft);
+      font-size: 13px;
+    }
+    .card h3 { margin: 0 0 6px; font-size: 14px; }
+    .card ul { margin: 0; padding-left: 18px; }
+    .card li { margin-bottom: 4px; }
+    .card.good { background: var(--green-bg); border-color: var(--green-bd); }
+    .card.good h3 { color: #166534; }
+    .card.warn { background: var(--orange-bg); border-color: var(--orange-bd); }
+    .card.warn h3 { color: #9a3412; }
+    .card.bad { background: var(--red-bg); border-color: var(--red-bd); }
+    .card.bad h3 { color: #991b1b; }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      margin-top: 10px;
+    }
+    th {
+      background: var(--navy);
+      color: #fff;
+      text-align: left;
+      padding: 9px 11px;
+      white-space: nowrap;
+    }
+    td {
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border);
+      vertical-align: top;
+    }
+    .badge {
+      display: inline-block;
+      font-size: 11px;
+      font-weight: 700;
+      padding: 2px 8px;
+      border-radius: 999px;
+      white-space: nowrap;
+    }
+    .badge.blue { background: var(--blue-bg); color: var(--blue); border: 1px solid var(--blue-bd); }
+    .badge.green { background: var(--green-bg); color: var(--green); border: 1px solid var(--green-bd); }
+    .badge.red { background: var(--red-bg); color: var(--red); border: 1px solid var(--red-bd); }
+    .badge.orange { background: var(--orange-bg); color: var(--orange); border: 1px solid var(--orange-bd); }
+
+    code {
+      font-family: "JetBrains Mono", ui-monospace, Menlo, monospace;
+      font-size: 0.85em;
+      background: #eef2ff;
+      color: #3730a3;
+      padding: 1px 5px;
+      border-radius: 4px;
+    }
+
+    footer {
+      margin-top: 30px;
+      padding-top: 12px;
+      border-top: 1px solid var(--border);
+      font-size: 11.8px;
+      color: var(--muted);
+      display: flex;
+      justify-content: space-between;
+      flex-wrap: wrap;
+      gap: 8px;
+    }
+
+    @media (max-width: 760px) {
+      #doc { padding: 22px 16px; margin: 12px; }
+      .grid-2 { grid-template-columns: 1fr; }
+    }
+    @media print {
+      @page { size: A4; margin: 10mm; }
+      body { background: #fff; }
+      .toolbar { display: none; }
+      #doc { margin: 0; border: 0; box-shadow: none; padding: 0; max-width: none; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <span class="toolbar-title">JobsCord · 음성 파이프라인(1안 vs 1.5안) 및 SQL 배치 아키텍처</span>
+    <button class="btn" onclick="window.print()">인쇄 / PDF 저장</button>
+  </div>
+
+  <article id="doc">
+    <header>
+      <div class="eyebrow">Voice Pipeline Architecture · SQL Placement · Schedule Update Detection</div>
+      <h1>음성 회의 파이프라인 도식화 (1안 vs 1.5안) · SQL 배치 · 이전 일정 수정 판단 설계</h1>
+      <div class="meta">
+        <span><strong>역할 분담</strong> Client(경량 ML) · PC1(STT / 화자분리 / 번역) · PC2(Qwen4 LLM)</span>
+        <span><strong>작성일</strong> 2026-12-21</span>
+      </div>
+    </header>
+
+    <!-- SECTION 1: OPTION 1 -->
+    <section>
+      <h2><span class="num">1</span>1안: 순차 일괄 처리형 (PC1에서 STT + 번역 완료 후 1회 전송)</h2>
+      <p class="desc">PC1이 음성을 받아 <strong>STT → 화자 분리 → 번역</strong>을 모두 끝낸 뒤, 완성된 1세트(원문+번역본)를 클라이언트로 한 번에 전달합니다.</p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 940 215" role="img" aria-label="1안 순차 일괄 처리 아키텍처">
+          <defs>
+            <marker id="a1" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="#475569" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="940" height="215" rx="10" fill="#f8fafc" />
+
+          <!-- Client (Audio Input) -->
+          <rect x="20" y="55" width="135" height="84" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8" />
+          <text x="87" y="84" text-anchor="middle" font-size="13.5" font-weight="800" fill="#1e40af">Client</text>
+          <text x="87" y="104" text-anchor="middle" font-size="11.5" fill="#334155">음성 스트림 입력</text>
+          <text x="87" y="122" text-anchor="middle" font-size="10.5" fill="#64748b">(마이크 / WebRTC)</text>
+
+          <path d="M155,97 L218,97" stroke="#475569" stroke-width="2" marker-end="url(#a1)" />
+          <text x="186" y="88" text-anchor="middle" font-size="10.5" font-weight="700" fill="#475569">음성</text>
+
+          <!-- PC1 Box -->
+          <rect x="222" y="34" width="260" height="126" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8" />
+          <text x="352" y="56" text-anchor="middle" font-size="13" font-weight="800" fill="#5b21b6">PC1 (음성 처리 노드)</text>
+          <rect x="238" y="68" width="106" height="76" rx="8" fill="#ffffff" stroke="#c4b5fd" />
+          <text x="291" y="96" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">① STT</text>
+          <text x="291" y="114" text-anchor="middle" font-size="10.5" fill="#64748b">화자 분리/인식</text>
+          <text x="291" y="130" text-anchor="middle" font-size="10.5" fill="#64748b">원문 생성</text>
+
+          <path d="M344,106 L362,106" stroke="#7c3aed" stroke-width="1.8" marker-end="url(#a1)" />
+
+          <rect x="366" y="68" width="102" height="76" rx="8" fill="#ffffff" stroke="#c4b5fd" />
+          <text x="417" y="98" text-anchor="middle" font-size="12" font-weight="700" fill="#0f172a">② 번역</text>
+          <text x="417" y="118" text-anchor="middle" font-size="10.5" fill="#64748b">순차 완료 대기</text>
+
+          <!-- Arrow PC1 -> Client -->
+          <path d="M482,97 L562,97" stroke="#475569" stroke-width="2" marker-end="url(#a1)" />
+          <text x="522" y="84" text-anchor="middle" font-size="10.5" font-weight="700" fill="#5b21b6">원문+번역</text>
+          <text x="522" y="113" text-anchor="middle" font-size="10" fill="#64748b">1회 일괄 전송</text>
+
+          <!-- Client (ML) -->
+          <rect x="566" y="55" width="150" height="84" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8" />
+          <text x="641" y="81" text-anchor="middle" font-size="13.5" font-weight="800" fill="#1e40af">Client (경량 ML)</text>
+          <text x="641" y="101" text-anchor="middle" font-size="11" fill="#334155">자막 표시 + ML 분류</text>
+          <text x="641" y="119" text-anchor="middle" font-size="10.5" fill="#2563eb" font-weight="700">4.5ms · 잡담 84% 컷</text>
+
+          <!-- Arrow Client -> PC2 -->
+          <path d="M716,97 L778,97" stroke="#475569" stroke-width="2" marker-end="url(#a1)" />
+          <text x="747" y="86" text-anchor="middle" font-size="10.5" font-weight="700" fill="#15803d">이벤트만</text>
+
+          <!-- PC2 -->
+          <rect x="782" y="55" width="138" height="84" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8" />
+          <text x="851" y="82" text-anchor="middle" font-size="13.5" font-weight="800" fill="#166534">PC2 (Qwen4)</text>
+          <text x="851" y="102" text-anchor="middle" font-size="11" fill="#334155">2차 검증 +</text>
+          <text x="851" y="119" text-anchor="middle" font-size="11" fill="#334155">승인카드 생성</text>
+
+          <!-- Timeline bar -->
+          <text x="20" y="190" font-size="11" font-weight="700" fill="#475569">체감 지연:</text>
+          <rect x="90" y="177" width="170" height="18" rx="4" fill="#c4b5fd" />
+          <text x="175" y="190" text-anchor="middle" font-size="10.5" font-weight="700" fill="#3b0764">STT</text>
+          <rect x="262" y="177" width="140" height="18" rx="4" fill="#a78bfa" />
+          <text x="332" y="190" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">번역 대기</text>
+          <rect x="404" y="177" width="32" height="18" rx="4" fill="#3b82f6" />
+          <text x="420" y="190" text-anchor="middle" font-size="10" font-weight="700" fill="#fff">ML</text>
+          <rect x="438" y="177" width="230" height="18" rx="4" fill="#22c55e" />
+          <text x="553" y="190" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">PC2 (Qwen4 카드 생성)</text>
+        </svg>
+        <div class="caption">그림 1. 1안 — 구조가 단순하고 다국어(번역된 한국어) ML 분류가 가능하지만, 번역 완료까지 자막과 PC2가 대기</div>
+      </div>
+    </section>
+
+    <!-- SECTION 2: OPTION 1.5 -->
+    <section>
+      <h2><span class="num">2</span>1.5안: PC1 내부 분기 병렬형 (STT 즉시 전송 + 번역 비동기 후속 전송)</h2>
+      <p class="desc">PC1에서 STT가 끝나는 즉시 <strong>원문을 클라이언트로 보내 ML 분류 → PC2를 바로 시작</strong>하고, 동시에 PC1 내부에서 번역을 이어서 실행해 완료되면 따로 푸시합니다. (네트워크 핑퐁 0회)</p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 940 285" role="img" aria-label="1.5안 병렬 분기 아키텍처">
+          <defs>
+            <marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="#2563eb" />
+            </marker>
+            <marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="#7c3aed" />
+            </marker>
+            <marker id="a4" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="#16a34a" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="940" height="285" rx="10" fill="#f8fafc" />
+
+          <!-- Client Audio -->
+          <rect x="20" y="50" width="128" height="82" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8" />
+          <text x="84" y="79" text-anchor="middle" font-size="13.5" font-weight="800" fill="#1e40af">Client</text>
+          <text x="84" y="99" text-anchor="middle" font-size="11.5" fill="#334155">음성 스트림</text>
+          <text x="84" y="116" text-anchor="middle" font-size="10.5" fill="#64748b">(마이크/회의)</text>
+
+          <path d="M148,91 L202,91" stroke="#2563eb" stroke-width="2" marker-end="url(#a2)" />
+
+          <!-- PC1 Container -->
+          <rect x="206" y="24" width="210" height="196" rx="12" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.8" />
+          <text x="311" y="45" text-anchor="middle" font-size="12.8" font-weight="800" fill="#5b21b6">PC1 (STT 완료 시 2갈래 분기)</text>
+
+          <!-- PC1 STT -->
+          <rect x="224" y="56" width="174" height="62" rx="8" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5" />
+          <text x="311" y="82" text-anchor="middle" font-size="12.5" font-weight="800" fill="#0f172a">① STT + 화자 분리</text>
+          <text x="311" y="102" text-anchor="middle" font-size="10.5" fill="#64748b">uttr_id 발급 · 원문 확정</text>
+
+          <!-- Branch down to Translate -->
+          <path d="M311,118 L311,142" stroke="#7c3aed" stroke-width="2" marker-end="url(#a3)" />
+
+          <!-- PC1 Translate -->
+          <rect x="224" y="146" width="174" height="58" rx="8" fill="#ffffff" stroke="#c4b5fd" stroke-width="1.5" />
+          <text x="311" y="171" text-anchor="middle" font-size="12.5" font-weight="800" fill="#5b21b6">② 이어서 번역 (비동기)</text>
+          <text x="311" y="190" text-anchor="middle" font-size="10.5" fill="#64748b">같은 uttr_id로 번역 생성</text>
+
+          <!-- Fast Path (Top): PC1 STT -> Client ML -> PC2 -->
+          <path d="M398,87 L536,87" stroke="#2563eb" stroke-width="2.2" marker-end="url(#a2)" />
+          <rect x="424" y="64" width="96" height="19" rx="9" fill="#dbeafe" />
+          <text x="472" y="77" text-anchor="middle" font-size="10" font-weight="800" fill="#1d4ed8">STT 결과 즉시 전송</text>
+
+          <rect x="540" y="48" width="166" height="78" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8" />
+          <text x="623" y="74" text-anchor="middle" font-size="13" font-weight="800" fill="#1e40af">Client [ML 분류]</text>
+          <text x="623" y="93" text-anchor="middle" font-size="11" fill="#334155">원문 자막 즉시 표시</text>
+          <text x="623" y="111" text-anchor="middle" font-size="10.5" font-weight="700" fill="#2563eb">4.5ms 분류 → 통과 시 호출</text>
+
+          <path d="M706,87 L768,87" stroke="#16a34a" stroke-width="2.2" marker-end="url(#a4)" />
+          <text x="737" y="78" text-anchor="middle" font-size="10.5" font-weight="700" fill="#15803d">이벤트만</text>
+
+          <rect x="772" y="48" width="148" height="78" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8" />
+          <text x="846" y="74" text-anchor="middle" font-size="13" font-weight="800" fill="#166534">PC2 [Qwen4]</text>
+          <text x="846" y="94" text-anchor="middle" font-size="11" fill="#334155">2차 검증 +</text>
+          <text x="846" y="111" text-anchor="middle" font-size="11" fill="#334155">승인카드 생성</text>
+
+          <!-- Async Translate Path (Bottom): PC1 Translate -> Client UI -->
+          <path d="M398,175 L536,175" stroke="#7c3aed" stroke-width="2" stroke-dasharray="5 3" marker-end="url(#a3)" />
+          <rect x="424" y="152" width="96" height="19" rx="9" fill="#ede9fe" />
+          <text x="472" y="165" text-anchor="middle" font-size="10" font-weight="800" fill="#6d28d9">완료되면 따로 전송</text>
+
+          <rect x="540" y="146" width="166" height="58" rx="10" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5" stroke-dasharray="4 3" />
+          <text x="623" y="171" text-anchor="middle" font-size="12.5" font-weight="800" fill="#5b21b6">Client [자막 패치]</text>
+          <text x="623" y="190" text-anchor="middle" font-size="10.5" fill="#64748b">uttr_id로 번역문 덧붙임</text>
+
+          <!-- Timeline comparison -->
+          <text x="20" y="248" font-size="11" font-weight="700" fill="#475569">병렬 타임라인:</text>
+          <rect x="108" y="233" width="165" height="18" rx="4" fill="#c4b5fd" />
+          <text x="190" y="246" text-anchor="middle" font-size="10.5" font-weight="700" fill="#3b0764">STT</text>
+
+          <!-- Row 1: ML + PC2 -->
+          <rect x="275" y="233" width="30" height="18" rx="4" fill="#2563eb" />
+          <text x="290" y="246" text-anchor="middle" font-size="9.5" font-weight="700" fill="#fff">ML</text>
+          <rect x="307" y="233" width="230" height="18" rx="4" fill="#16a34a" />
+          <text x="422" y="246" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">PC2 (번역 안 기다리고 바로 시작!)</text>
+
+          <!-- Row 2: Translate in parallel -->
+          <rect x="275" y="255" width="140" height="18" rx="4" fill="#8b5cf6" />
+          <text x="345" y="268" text-anchor="middle" font-size="10.5" font-weight="700" fill="#fff">PC1 번역 (동시 진행)</text>
+          <text x="425" y="268" font-size="10.5" font-weight="700" fill="#15803d">← 번역 시간만큼 전체 지연 단축</text>
+        </svg>
+        <div class="caption">그림 2. 1.5안 — PC1 내부에서 번역과 원문 전송을 병렬 처리하여 왕복 핑퐁 없이 자막·카드 응답 속도를 극대화</div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>비교 항목</th>
+            <th>1안 (일괄 전송)</th>
+            <th>1.5안 (STT 즉시 전송 + 번역 별도 푸시)</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>원문 자막 &amp; PC2 시작 속도</strong></td>
+            <td>번역 완료까지 대기</td>
+            <td><span class="badge green">최빠름</span> STT 직후 즉시 시작 (번역과 병렬)</td>
+          </tr>
+          <tr>
+            <td><strong>다국어(영어 등) ML 분류</strong></td>
+            <td><span class="badge blue">유리</span> 한국어 번역본으로 ML 분류 가능</td>
+            <td>원문이 한국어가 아니면 ML 누락 가능 (번역본 도착 시 재분류 보완 가능)</td>
+          </tr>
+          <tr>
+            <td><strong>클라이언트 UI 구현</strong></td>
+            <td><span class="badge blue">단순</span> 1회 수신으로 끝</td>
+            <td><code>uttr_id</code> 기준으로 원문 아래에 번역문을 사후 패치</td>
+          </tr>
+          <tr>
+            <td><strong>추천 상황</strong></td>
+            <td>외국어 팀원이 많고 구현 단순성이 최우선일 때</td>
+            <td><strong>한국어 회의 중심 · 실시간 자막/카드 체감 속도 최우선일 때</strong></td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SECTION 3: WHERE TO PUT SQL -->
+    <section>
+      <h2><span class="num">3</span>SQL(PostgreSQL)은 어디에 놔야 하는가?</h2>
+      <p class="desc">
+        결론: <strong>중앙 백엔드 서버(<code>MainServer / RtcServer</code>가 있는 노트북·호스트 서버)에 단일 PostgreSQL을 두고, Client · PC1 · PC2는 DB에 직접 접속하지 않고 서버 API를 통해서만 읽고 씁니다.</strong>
+      </p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 940 270" role="img" aria-label="SQL 배치 및 데이터 저장 흐름">
+          <defs>
+            <marker id="as" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="#0f172a" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="940" height="270" rx="10" fill="#f8fafc" />
+
+          <!-- Top Row: Stateless / Edge nodes -->
+          <rect x="26" y="24" width="210" height="72" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.6" />
+          <text x="131" y="50" text-anchor="middle" font-size="13" font-weight="800" fill="#1e40af">Client (Web / WPF)</text>
+          <text x="131" y="69" text-anchor="middle" font-size="11" fill="#334155">경량 ML · 자막/카드 UI</text>
+          <text x="131" y="85" text-anchor="middle" font-size="10" font-weight="700" fill="#dc2626">DB 직접 접속 금지</text>
+
+          <rect x="365" y="24" width="210" height="72" rx="10" fill="#f5f3ff" stroke="#7c3aed" stroke-width="1.6" />
+          <text x="470" y="50" text-anchor="middle" font-size="13" font-weight="800" fill="#5b21b6">PC1 (STT · 화자 · 번역)</text>
+          <text x="470" y="69" text-anchor="middle" font-size="11" fill="#334155">Stateless 음성 워커</text>
+          <text x="470" y="85" text-anchor="middle" font-size="10" font-weight="700" fill="#dc2626">DB 직접 접속 금지</text>
+
+          <rect x="704" y="24" width="210" height="72" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.6" />
+          <text x="809" y="50" text-anchor="middle" font-size="13" font-weight="800" fill="#166534">PC2 (Qwen4 GPU 서버)</text>
+          <text x="809" y="69" text-anchor="middle" font-size="11" fill="#334155">Stateless 추론 전용</text>
+          <text x="809" y="85" text-anchor="middle" font-size="10" font-weight="700" fill="#dc2626">DB 직접 접속 금지</text>
+
+          <!-- Center Hub: MainServer / RtcServer -->
+          <rect x="230" y="130" width="480" height="54" rx="10" fill="#0f172a" />
+          <text x="470" y="154" text-anchor="middle" font-size="13.5" font-weight="800" fill="#ffffff">중앙 백엔드 서버 (MainServer / RtcServer · API 게이트웨이)</text>
+          <text x="470" y="172" text-anchor="middle" font-size="11" fill="#cbd5e1">인증(JWT) · 발화 ID(uttr_id) 발급 · 중복 카드 방지 · SignalR 브로드캐스트</text>
+
+          <!-- Arrows to Center Hub -->
+          <path d="M131,96 L131,157 L226,157" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#as)" />
+          <text x="138" y="148" font-size="10.2" font-weight="700" fill="#1e40af">승인/반려 요청</text>
+
+          <path d="M470,96 L470,126" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#as)" />
+          <text x="478" y="116" font-size="10.2" font-weight="700" fill="#5b21b6">STT 원문 · 번역본 전달</text>
+
+          <path d="M809,96 L809,157 L714,157" fill="none" stroke="#0f172a" stroke-width="1.8" marker-end="url(#as)" />
+          <text x="724" y="148" font-size="10.2" font-weight="700" fill="#166534">추출 카드 JSON 반환</text>
+
+          <!-- PostgreSQL at Bottom -->
+          <path d="M470,184 L470,206" stroke="#0f172a" stroke-width="2" marker-end="url(#as)" />
+          <rect x="250" y="209" width="440" height="48" rx="10" fill="#dbeafe" stroke="#2563eb" stroke-width="2" />
+          <text x="470" y="230" text-anchor="middle" font-size="13.5" font-weight="800" fill="#1e3a8a">PostgreSQL 17 + pgvector (단일 진실 원천 · Main/Rtc 공용 DB)</text>
+          <text x="470" y="247" text-anchor="middle" font-size="11" fill="#1e40af">utterances(원문+번역) · approval_cards(초안/승인/반려) · schedules · todos</text>
+        </svg>
+        <div class="caption">그림 3. SQL(PostgreSQL)은 중앙 백엔드 서버에만 배치하고, PC1·PC2는 상태 없는(Stateless) 연산 노드로 유지</div>
+      </div>
+
+      <div class="grid-2">
+        <div class="card good">
+          <h3>중앙 백엔드(Main/Rtc)에 둬야 하는 이유</h3>
+          <ul>
+            <li><strong>다자간 회의 동기화</strong>: 5명이 접속해도 <code>uttr_id</code> 기준으로 원문(<code>INSERT</code>)과 번역(<code>UPDATE</code>)이 1건만 깔끔하게 저장됩니다.</li>
+            <li><strong>승인·반려 일관성</strong>: 한 팀원이 승인 버튼을 누르면 DB 상태가 즉시 갱신되어 다른 팀원 화면에서도 중복 승인을 막습니다.</li>
+            <li><strong>기존 인프라 재사용</strong>: 이미 <code>jobscord-backend/docker-compose.yml</code>에 구축된 PostgreSQL 17을 그대로 쓰면 됩니다.</li>
+          </ul>
+        </div>
+        <div class="card bad">
+          <h3>Client / PC1 / PC2에 두면 안 되는 이유</h3>
+          <ul>
+            <li><strong>Client에 두면</strong>: 브라우저/앱이 꺼지면 데이터 유실, 팀원 간 데이터 불일치, 보안 취약.</li>
+            <li><strong>PC2(GPU 서버)에 두면</strong>: 모델 교체·GPU 재부팅 시 DB까지 중단되고, 추론 노드 확장이 불가능해짐.</li>
+            <li><strong>예외(프로토타입 단독 테스트)</strong>: 중앙 서버 없이 3대만 임시 테스트할 때만 PC1에 SQLite/PG를 임시 배치하고, 본 통합 시 중앙 DB로 이관.</li>
+          </ul>
+        </div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>시점 (1.5안 기준)</th>
+            <th>SQL 동작</th>
+            <th>저장 대상 테이블 및 핵심 컬럼</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1. PC1 STT 완료</strong></td>
+            <td><code>INSERT</code></td>
+            <td><code>meeting_utterances</code> (`uttr_id`, `meeting_id`, `speaker_id`, `raw_text`, `created_at`)</td>
+          </tr>
+          <tr>
+            <td><strong>2. PC1 번역 완료</strong></td>
+            <td><code>UPDATE</code></td>
+            <td><code>meeting_utterances</code> (`WHERE uttr_id = ?` → `translated_text` 채우기)</td>
+          </tr>
+          <tr>
+            <td><strong>3. PC2 승인카드 생성</strong></td>
+            <td><code>INSERT</code></td>
+            <td><code>approval_cards</code> (`card_id`, `source_uttr_ids`, `type`, `payload_json`, `status='pending'`)</td>
+          </tr>
+          <tr>
+            <td><strong>4. 사용자 승인/반려</strong></td>
+            <td><code>UPDATE + INSERT</code></td>
+            <td><code>approval_cards.status</code> 갱신 + 승인 시 <code>schedules / todos</code> 반영 및 학습용 골드 로그 적재</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <!-- SECTION 4: EXISTING SCHEDULE UPDATE DETECTION -->
+    <section>
+      <h2><span class="num">4</span>이전 회의 일정 수정 여부 판단: SQL 후보 조회 + PC2 최종 판단</h2>
+      <p class="desc">
+        이전 회의에서 확정된 일정이 현재 회의에서 언급되어 수정 대상인지 판별할 때, <strong>순수 SQL 비교만으로는 표현 변형·지시어·신규/수정 구분이 불가능</strong>합니다.
+        따라서 <strong>중앙 서버가 SQL(또는 pgvector)로 활성 일정 후보 10~15건만 조회해 PC2 프롬프트에 주입</strong>하고, 최종 수정 여부(<code>create_event</code> vs <code>update_event</code>)는 <strong>PC2(Qwen4)</strong>가 판단하는 하이브리드 구조를 채택합니다.
+      </p>
+
+      <div class="diagram-box">
+        <svg viewBox="0 0 940 225" role="img" aria-label="이전 회의 일정 수정 여부 판단 흐름도">
+          <defs>
+            <marker id="au" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6.5" markerHeight="6.5" orient="auto">
+              <path d="M0,0 L10,5 L0,10 z" fill="#0f172a" />
+            </marker>
+          </defs>
+          <rect x="0" y="0" width="940" height="225" rx="10" fill="#f8fafc" />
+
+          <!-- Step 1: Client ML -->
+          <rect x="20" y="34" width="165" height="82" rx="10" fill="#eff6ff" stroke="#2563eb" stroke-width="1.8" />
+          <text x="102" y="60" text-anchor="middle" font-size="12.5" font-weight="800" fill="#1e40af">① Client (ML)</text>
+          <text x="102" y="80" text-anchor="middle" font-size="11" fill="#334155">현재 발화가 일정인지</text>
+          <text x="102" y="97" text-anchor="middle" font-size="11" font-weight="700" fill="#2563eb">1차 감지 (4.5ms)</text>
+
+          <path d="M185,75 L234,75" stroke="#0f172a" stroke-width="1.8" marker-end="url(#au)" />
+
+          <!-- Step 2: Central Server + SQL -->
+          <rect x="238" y="24" width="218" height="102" rx="10" fill="#0f172a" />
+          <text x="347" y="48" text-anchor="middle" font-size="12.5" font-weight="800" fill="#ffffff">② 중앙 서버 (SQL / pgvector)</text>
+          <text x="347" y="68" text-anchor="middle" font-size="10.8" fill="#cbd5e1">해당 워크스페이스 활성 일정 조회</text>
+          <rect x="252" y="78" width="190" height="36" rx="6" fill="#1e293b" />
+          <text x="347" y="94" text-anchor="middle" font-size="10" fill="#93c5fd">start_at ≥ NOW() − 7d (최대 15건)</text>
+          <text x="347" y="108" text-anchor="middle" font-size="10" fill="#86efac">조회 지연 ~5ms · ~300토큰</text>
+
+          <!-- DB link below Step 2 -->
+          <path d="M347,126 L347,156" stroke="#2563eb" stroke-width="1.8" marker-end="url(#au)" />
+          <rect x="256" y="160" width="182" height="44" rx="8" fill="#dbeafe" stroke="#2563eb" stroke-width="1.5" />
+          <text x="347" y="180" text-anchor="middle" font-size="11.5" font-weight="800" fill="#1e3a8a">PostgreSQL + pgvector</text>
+          <text x="347" y="196" text-anchor="middle" font-size="10" fill="#1e40af">schedules (기존 확정 일정)</text>
+
+          <!-- Arrow Step 2 -> Step 3 -->
+          <path d="M456,75 L516,75" stroke="#0f172a" stroke-width="1.8" marker-end="url(#au)" />
+          <text x="486" y="59" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0f172a">기존 일정</text>
+          <text x="486" y="70" text-anchor="middle" font-size="9.8" font-weight="700" fill="#0f172a">+ 현재 발화</text>
+
+          <!-- Step 3: PC2 Qwen4 -->
+          <rect x="520" y="24" width="212" height="102" rx="10" fill="#f0fdf4" stroke="#16a34a" stroke-width="1.8" />
+          <text x="626" y="49" text-anchor="middle" font-size="12.5" font-weight="800" fill="#166534">③ PC2 (Qwen4 최종 판단)</text>
+          <text x="626" y="70" text-anchor="middle" font-size="11" fill="#334155">대명사·동의어·맥락 비교 후 판정</text>
+          <rect x="534" y="80" width="184" height="34" rx="6" fill="#ffffff" stroke="#86efac" />
+          <text x="626" y="95" text-anchor="middle" font-size="10.2" font-weight="700" fill="#15803d">create_event (신규 일정)</text>
+          <text x="626" y="109" text-anchor="middle" font-size="10.2" font-weight="700" fill="#1d4ed8">update_event + target_event_id</text>
+
+          <!-- Arrow Step 3 -> Step 4 -->
+          <path d="M732,75 L774,75" stroke="#0f172a" stroke-width="1.8" marker-end="url(#au)" />
+
+          <!-- Step 4: Client Approval Card -->
+          <rect x="778" y="34" width="144" height="82" rx="10" fill="#fff7ed" stroke="#ea580c" stroke-width="1.8" />
+          <text x="850" y="59" text-anchor="middle" font-size="12.5" font-weight="800" fill="#9a3412">④ Client 승인카드</text>
+          <text x="850" y="79" text-anchor="middle" font-size="10.8" fill="#334155">[기존 → 변경]</text>
+          <text x="850" y="96" text-anchor="middle" font-size="10.8" fill="#334155">비교 카드 승인</text>
+
+          <!-- Note box bottom right -->
+          <rect x="520" y="148" width="402" height="56" rx="8" fill="#fff7ed" stroke="#fed7aa" />
+          <text x="534" y="169" font-size="11.2" font-weight="800" fill="#9a3412">순수 SQL 비교가 실패하는 대표 사례 (PC2 판단이 필수인 이유)</text>
+          <text x="534" y="186" font-size="10.6" fill="#7c2d12">• 지시어/동의어: "12/23 API 스펙 리뷰" → "저번에 잡은 그 개발 미팅 목요일로 미루자"</text>
+          <text x="534" y="200" font-size="10.6" fill="#7c2d12">• 신규 vs 수정: "24일 디자인 리뷰 하나 더 잡자"(신규) vs "24일 리뷰 4시로 옮기자"(수정)</text>
+        </svg>
+        <div class="caption">그림 4. SQL은 활성 일정 후보 조회(~5ms)만 담당하고, 신규 vs 기존 수정 최종 판정은 PC2(Qwen4)가 수행</div>
+      </div>
+
+      <table>
+        <thead>
+          <tr>
+            <th>역할</th>
+            <th>담당 노드</th>
+            <th>수행 내용 및 선정 이유</th>
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <td><strong>1차 일정 여부 감지</strong></td>
+            <td><span class="badge blue">Client (경량 ML)</span></td>
+            <td>잡담을 4.5ms 만에 차단하여 불필요한 DB·PC2 호출 방지</td>
+          </tr>
+          <tr>
+            <td><strong>기존 일정 후보 조회</strong></td>
+            <td><span class="badge orange">중앙 서버 (SQL / pgvector)</span></td>
+            <td>최근 활성 일정 10~15건(많으면 pgvector Top-5)을 ~5ms 만에 정확히 조회</td>
+          </tr>
+          <tr>
+            <td><strong>신규 vs 수정 최종 판정</strong></td>
+            <td><span class="badge green">PC2 (Qwen4)</span></td>
+            <td>지시어·동의어·맥락을 이해해 <code>create_event</code> / <code>update_event(target_event_id)</code> 정확 판별</td>
+          </tr>
+        </tbody>
+      </table>
+    </section>
+
+    <footer>
+      <span>JobsCord Voice &amp; Ambient Agent Architecture</span>
+      <span>1.5안(PC1 내부 병렬 분기) · 중앙 PostgreSQL 단일 배치 · SQL 후보조회 + PC2 수정 판단 기준</span>
+    </footer>
+  </article>
+</body>
+</html>
