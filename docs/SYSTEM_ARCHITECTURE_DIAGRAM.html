@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>JobsCord System Architecture · 1.5안 + 중앙 ML(M5) + MCP</title>
+  <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&display=swap" rel="stylesheet">
+  <style>
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --color-paper:   #f5f5f5;
+      --color-ink:     #2d3142;
+      --color-muted:   #4f5d75;
+      --color-accent:  #bf4520;
+      --font-sans:     'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', 'Malgun Gothic', system-ui, sans-serif;
+      --font-serif:    'Instrument Serif', 'Noto Serif', 'Noto Serif KR', serif;
+      --font-mono:     'Geist Mono', ui-monospace, monospace;
+    }
+
+    body {
+      font-family: var(--font-sans);
+      background: var(--color-paper);
+      color: var(--color-ink);
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 3rem 2rem;
+    }
+
+    .frame { max-width: 1200px; width: 100%; }
+    .diagram-container { width: 100%; overflow-x: auto; }
+
+    .eyebrow {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 500;
+      letter-spacing: 0.18em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.5rem;
+    }
+
+    h1 {
+      font-family: var(--font-serif);
+      font-size: clamp(1.5rem, 2.4vw + 0.75rem, 2.05rem);
+      font-weight: 400;
+      letter-spacing: -0.02em;
+      line-height: 1.2;
+      color: var(--color-ink);
+      margin-bottom: 1.5rem;
+    }
+
+    svg { width: 100%; min-width: 1160px; display: block; }
+
+    .summary-grid {
+      display: grid;
+      grid-template-columns: 1.15fr 1fr 0.95fr;
+      gap: 1rem;
+      margin-top: 1.5rem;
+    }
+    .summary-card {
+      background: #ffffff;
+      border: 1px solid rgba(45, 49, 66, 0.12);
+      border-radius: 6px;
+      padding: 1rem 1.15rem;
+    }
+    .summary-card h2 {
+      font-family: var(--font-mono);
+      font-size: 0.68rem;
+      font-weight: 600;
+      letter-spacing: 0.14em;
+      text-transform: uppercase;
+      color: var(--color-muted);
+      margin-bottom: 0.4rem;
+    }
+    .summary-card h2.focal { color: var(--color-accent); }
+    .summary-card p {
+      font-size: 0.85rem;
+      line-height: 1.55;
+      color: var(--color-ink);
+      word-break: keep-all;
+    }
+
+    @media (max-width: 820px) {
+      .summary-grid { grid-template-columns: 1fr; }
+    }
+    @media print {
+      .diagram-container { overflow-x: visible; }
+      svg { min-width: 0; }
+    }
+  </style>
+</head>
+<body>
+  <div class="frame">
+    <p class="eyebrow">Architecture · Voice 1.5 + Central ML (M5) + MainServer MCP Client → Docker MCP Server</p>
+    <h1>JobsCord System Architecture</h1>
+
+    <div class="diagram-container">
+      <svg viewBox="0 0 1160 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="jobscord-arch-title jobscord-arch-desc">
+        <title id="jobscord-arch-title">JobsCord System Architecture (Voice 1.5 + Central ML + MCP)</title>
+        <desc id="jobscord-arch-desc">PC1은 원문과 비동기 번역을 중앙 서버로 보낸다. M5가 선별한 요청에 대해 Stateless PC2는 제안만 반환한다. 사용자 승인 후 MainServer(MCP Client)가 Docker MCP Server를 멱등 호출하고, 어댑터가 OAuth 스코프를 주입해 Google·GitHub 작업을 실행한다.</desc>
+        <defs>
+          <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
+          <marker id="arrow-accent" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#bf4520"/></marker>
+          <marker id="arrow-link" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#2e5aa8"/></marker>
+        </defs>
+
+        <!-- Clean editorial paper background -->
+        <rect width="100%" height="100%" fill="#f5f5f5"/>
+
+        <!-- ZONES (3 flat zones max, drawn before arrows and nodes) -->
+        <!-- Zone 1: Client -->
+        <rect x="28" y="68" width="204" height="408" rx="8"
+              fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="100" y="72" width="60" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="132" y="80" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.14em">CLIENT</text>
+
+        <!-- Zone 2: Central Server (Docker Compose) -->
+        <rect x="296" y="68" width="416" height="408" rx="8"
+              fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="424" y="72" width="160" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="504" y="80" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.14em">CENTRAL SERVER · DOCKER</text>
+
+        <!-- Zone 3: LAN Compute Nodes (PC1 Voice + PC2 GPU LLM) -->
+        <rect x="776" y="68" width="356" height="276" rx="8"
+              fill="rgba(45,49,66,0.02)" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <rect x="896" y="72" width="116" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="956" y="80" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace"
+              text-anchor="middle" letter-spacing="0.14em">LAN COMPUTE</text>
+
+        <!-- ARROWS (12 connectors <= 12 budget, drawn before boxes, strictly orthogonal) -->
+        <!-- 1. Web App <-> Main · RtcServer (JWT auth, SignalR chat, raw & translated caption broadcast) -->
+        <line x1="212" y1="144" x2="316" y2="144" stroke="#2e5aa8" stroke-width="1.2"
+              marker-start="url(#arrow-link)" marker-end="url(#arrow-link)"/>
+
+        <!-- 2. Web App -> PC1 STT (Authorized WebRTC audio stream via top corridor) -->
+        <path d="M 132,108 V 44 Q 132,36 140,36 H 948 Q 956,36 956,44 V 108"
+              fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <!-- 3. PC1 STT -> Main · RtcServer (1.5 Fast Path: raw text immediate to RtcServer) -->
+        <line x1="864" y1="132" x2="484" y2="132" stroke="#bf4520" stroke-width="1.4"
+              marker-end="url(#arrow-accent)"/>
+
+        <!-- 4. PC1 Translate -> Main · RtcServer (1.5 Async Path: uttr_id translation patch to DB & SignalR) -->
+        <path d="M 864,164 H 484"
+              fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+        <!-- 5. Main · RtcServer -> Ambient ML (M5) (Chat + Raw STT + non-KR translated ML) -->
+        <path d="M 464,180 V 272 Q 464,280 472,280 H 524"
+              fill="none" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+
+        <!-- 6. Main · RtcServer -> PostgreSQL 17 (UPSERT utterances, messages, optimistic approval & gold labels) -->
+        <line x1="356" y1="180" x2="356" y2="376" stroke="#4f5d75" stroke-width="1.2"
+              marker-end="url(#arrow)"/>
+
+        <!-- 7. Ambient ML (M5) -> PostgreSQL 17 (ORDER BY Top-15 active schedules & pending cards) -->
+        <path d="M 560,316 V 332 Q 560,340 552,340 H 464 Q 456,340 456,348 V 376"
+              fill="none" stroke="#4f5d75" stroke-width="1.2" marker-end="url(#arrow)"/>
+
+        <!-- 8. Ambient ML (M5) <-> PC2 LLM (Bounded queue + Top-15 schedules <-> create/update/todo + FP fix) -->
+        <line x1="692" y1="280" x2="864" y2="280" stroke="#bf4520" stroke-width="1.4"
+              marker-start="url(#arrow-accent)" marker-end="url(#arrow-accent)"/>
+
+        <!-- 9. Main · RtcServer -> Approval UI (Push approval/diff card & FP correction) -->
+        <path d="M 316,168 H 248 Q 240,168 240,176 V 388 Q 240,396 232,396 H 212"
+              fill="none" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+
+        <!-- 10. Approval UI -> Main · RtcServer (Approve / edit / reject callback with optimistic lock) -->
+        <path d="M 212,424 H 256 Q 264,424 264,416 V 256 Q 264,248 272,248 H 324 Q 332,248 332,240 V 180"
+              fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <!-- 11. Approved MCP request bridges the database write at x=456 -->
+        <path d="M 400,180 V 352 Q 400,360 408,360 H 448 A 8,8 0 0 1 464,360 H 600 Q 608,360 608,368 V 376"
+              fill="none" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <!-- 12. Scoped tool execution -->
+        <line x1="692" y1="412" x2="864" y2="412" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+
+        <!-- ARROW LABELS (opaque paper mask, 6-10px gap, <=14 chars, placed clear of nodes) -->
+        <rect x="224" y="124" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="264" y="132" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">JWT · SIGNALR</text>
+
+        <rect x="464" y="16" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="500" y="24" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">AUTH WEBRTC</text>
+
+        <rect x="612" y="112" width="52" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="120" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">RAW TEXT</text>
+
+        <rect x="612" y="144" width="52" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="640" y="152" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TR PATCH</text>
+
+        <rect x="472" y="216" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="504" y="224" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CHAT / UTTR</text>
+
+        <rect x="276" y="300" width="72" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="312" y="308" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">UPSERT / GOLD</text>
+
+        <rect x="440" y="320" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="480" y="328" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TOP-15 / CARD</text>
+
+        <rect x="736" y="260" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="780" y="268" fill="#bf4520" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">QUEUE ⇄ RESULT</text>
+
+        <rect x="156" y="292" width="76" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="196" y="300" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">CARD / FP FIX</text>
+
+        <rect x="216" y="432" width="80" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="256" y="440" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">APPROVE / EDIT</text>
+
+        <rect x="408" y="300" width="64" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="440" y="308" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">MCP CLIENT</text>
+
+        <rect x="736" y="392" width="84" height="12" rx="2" fill="#f5f5f5"/>
+        <text x="780" y="400" fill="#2e5aa8" font-size="8" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.06em">TOOL EXEC</text>
+
+        <!-- NODES (9 nodes, 4px grid, opaque paper mask + styled rect + rx=2 tag) -->
+        <!-- Node 1: Web App & Caption UI (input) -->
+        <rect x="48" y="108" width="164" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="48" y="108" width="164" height="72" rx="6" fill="rgba(79,93,117,0.10)" stroke="#5a6580" stroke-width="1"/>
+        <rect x="56" y="116" width="32" height="12" rx="2" fill="transparent" stroke="rgba(90,101,128,0.40)" stroke-width="0.8"/>
+        <text x="72" y="124" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">APP</text>
+        <text x="132" y="148" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="middle">웹 앱 · 자막 UI</text>
+        <text x="132" y="164" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Chat · Voice · uttr_id</text>
+
+        <!-- Node 2: Approval & Diff UI (UI) -->
+        <rect x="48" y="376" width="164" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="48" y="376" width="164" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="56" y="384" width="24" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="68" y="392" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">UI</text>
+        <text x="132" y="416" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="middle">승인 · 수정 카드</text>
+        <text x="132" y="432" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Approve · Diff · Gold</text>
+
+        <!-- Node 3: Main · RtcServer (backend) -->
+        <rect x="316" y="108" width="168" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="316" y="108" width="168" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="324" y="116" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="340" y="124" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">API</text>
+        <text x="400" y="148" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Main · RtcServer</text>
+        <text x="400" y="164" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">JWT · SignalR · MCP Client</text>
+
+        <!-- Node 4: Central Ambient ML (M5) (focal #1) -->
+        <rect x="524" y="244" width="168" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="524" y="244" width="168" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="532" y="252" width="24" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="544" y="260" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">ML</text>
+        <text x="608" y="284" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="middle">Ambient ML (M5)</text>
+        <text x="608" y="300" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">4.5ms · 0GB · 55% LLM</text>
+
+        <!-- Node 5: PostgreSQL 17 (store) -->
+        <rect x="316" y="376" width="168" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="316" y="376" width="168" height="72" rx="6" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <rect x="324" y="384" width="24" height="12" rx="2" fill="transparent" stroke="rgba(79,93,117,0.50)" stroke-width="0.8"/>
+        <text x="336" y="392" fill="#4f5d75" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">DB</text>
+        <text x="400" y="416" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">PostgreSQL 17</text>
+        <text x="400" y="432" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">pgvector · Top-15 SQL</text>
+
+        <!-- Node 6: PC1 STT + async translation (compute) -->
+        <rect x="864" y="108" width="184" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="864" y="108" width="184" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="872" y="116" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="888" y="124" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PC1</text>
+        <text x="956" y="148" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="middle">PC1 STT · 비동기 번역</text>
+        <text x="956" y="164" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Fast raw + Async tr</text>
+
+        <!-- Node 7: Docker MCP adapter -->
+        <rect x="524" y="376" width="168" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="524" y="376" width="168" height="72" rx="6" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <rect x="532" y="384" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.40)" stroke-width="0.8"/>
+        <text x="548" y="392" fill="#2d3142" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">MCP</text>
+        <text x="608" y="416" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">MCP Server</text>
+        <text x="608" y="432" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Tool Adapter · OAuth</text>
+
+        <!-- Node 8: PC2 Secondary LLM (focal #2) -->
+        <rect x="864" y="244" width="184" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="864" y="244" width="184" height="72" rx="6" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <rect x="872" y="252" width="84" height="12" rx="2" fill="transparent" stroke="rgba(191,69,32,0.50)" stroke-width="0.8"/>
+        <text x="916" y="260" fill="#bf4520" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">PC2 · STATELESS</text>
+        <text x="956" y="284" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', 'Noto Sans KR', 'Apple SD Gothic Neo', sans-serif" text-anchor="middle">2차 정밀 LLM</text>
+        <text x="956" y="300" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Strata / API Fallback</text>
+
+        <!-- Node 9: External Services (outside LAN Compute zone) -->
+        <rect x="864" y="376" width="184" height="72" rx="6" fill="#f5f5f5"/>
+        <rect x="864" y="376" width="184" height="72" rx="6" fill="rgba(45,49,66,0.03)" stroke="rgba(45,49,66,0.30)" stroke-width="1"/>
+        <rect x="872" y="384" width="32" height="12" rx="2" fill="transparent" stroke="rgba(45,49,66,0.22)" stroke-width="0.8"/>
+        <text x="888" y="392" fill="#5a6580" font-size="7" font-family="'Geist Mono', monospace" text-anchor="middle" letter-spacing="0.08em">EXT</text>
+        <text x="956" y="416" fill="#2d3142" font-size="12" font-weight="600" font-family="'Geist', sans-serif" text-anchor="middle">Google · GitHub</text>
+        <text x="956" y="432" fill="#4f5d75" font-size="9" font-family="'Geist Mono', monospace" text-anchor="middle">Calendar · Docs · PR</text>
+
+        <!-- LEGEND STRIP (horizontal bottom bar) -->
+        <line x1="28" y1="504" x2="1132" y2="504" stroke="rgba(45,49,66,0.10)" stroke-width="0.8"/>
+        <text x="28" y="524" fill="#4f5d75" font-size="8" font-family="'Geist Mono', monospace" letter-spacing="0.18em">LEGEND</text>
+
+        <rect x="28" y="536" width="16" height="12" rx="2" fill="rgba(191,69,32,0.08)" stroke="#bf4520" stroke-width="1"/>
+        <text x="48" y="548" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Focal (Central ML / PC2 LLM)</text>
+
+        <rect x="216" y="536" width="16" height="12" rx="2" fill="#ffffff" stroke="#2d3142" stroke-width="1"/>
+        <text x="236" y="548" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Service / Worker / UI</text>
+
+        <rect x="372" y="536" width="16" height="12" rx="2" fill="rgba(45,49,66,0.05)" stroke="#4f5d75" stroke-width="1"/>
+        <text x="392" y="548" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Single DB (Central only)</text>
+
+        <line x1="564" y1="544" x2="592" y2="544" stroke="#bf4520" stroke-width="1.4" marker-end="url(#arrow-accent)"/>
+        <text x="600" y="548" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">1.5 Fast path</text>
+
+        <line x1="716" y1="544" x2="744" y2="544" stroke="#2e5aa8" stroke-width="1.2" marker-end="url(#arrow-link)"/>
+        <text x="752" y="548" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Auth / API / MCP</text>
+
+        <line x1="896" y1="544" x2="924" y2="544" stroke="#4f5d75" stroke-width="1" stroke-dasharray="4,3" marker-end="url(#arrow)"/>
+        <text x="932" y="548" fill="#4f5d75" font-size="9" font-family="'Geist', sans-serif">Async / patch</text>
+      </svg>
+    </div>
+
+    <div class="summary-grid">
+      <div class="summary-card">
+        <h2 class="focal">Voice 1.5 + Central ML Gate</h2>
+        <p>중앙 서버가 회의 권한 검증 후 PC1 오디오 세션을 허용하고 <code>uttr_id</code> 발급 주체를 단일화합니다. PC1의 STT 원문과 비동기 번역 모두 <code>RtcServer</code>로 전달되어 DB UPSERT·선도착 패치 보관 후 SignalR로 방송되며, 채팅(<code>ChatHub</code>)·원문·비한국어 번역 보완 모두 중앙 <code>Ambient ML(M5, 4.5ms, VRAM 0GB)</code> 1곳에서 필터링합니다.</p>
+      </div>
+      <div class="summary-card">
+        <h2>Single DB + MCP Approval Loop</h2>
+        <p>중앙 서버만 PostgreSQL 17에 접근합니다. MainServer는 승인·수정 회신의 버전을 확인하고 정정 내용을 <code>ml_gold_labels</code>에 기록합니다. 승인 후 MainServer(MCP Client)가 Docker MCP Server를 멱등 호출합니다. 어댑터가 OAuth 스코프를 주입해 Google Calendar·Docs 또는 GitHub PR 작업을 실행합니다.</p>
+      </div>
+      <div class="summary-card">
+        <h2>Stateless PC2 · 제안 전용</h2>
+        <p>PC2는 제한 큐로 활성 일정 최대 15건을 받아 생성·수정·할 일·오탐 정정만 제안합니다. MCP 도구를 직접 호출하지 않습니다. M5는 잡담 83.88%를 차단해 전체 PC2 호출률을 55.40%(전건 대비 44.60% 감소)로 낮춥니다. 동시 회의 급증 시 제한 큐 백프레셔·재시도·외부 LLM API 폴백으로 완충하며, M4 전환 시 호출률을 46.60%까지 낮추되 Recall 하락(92.25% → 84.88%) 트레이드오프를 관리합니다.</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>
