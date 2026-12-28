@@ -1,0 +1,1108 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Puzzle 예시 화면</title>
+<!-- docs/UI_SPEC.md로 만든 예시. 가짜 데이터만 쓰며 서버와 연결되지 않는다. -->
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css" />
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/sun-typeface/SUIT@2/fonts/variable/woff2/SUIT-Variable.css" />
+<style>
+/* Puzzle 시안 A (헤더형) 스타일 + Jobscord 실시간 채팅 UI */
+:root {
+  color-scheme: light;
+  --ink: #1B2A24;
+  --ink2: #43524B;
+  --mut: #68756F;
+  --line: #E2E6E2;
+  --line2: #C9D1CB;
+  --bg: #F5F7F4;
+  --side: #FFFFFF;
+  --pane: #F8FAF7;
+  --co: #1F5C4A;
+  --co2: #174638;
+  --coL: #DCEBE4;
+  --coL2: #EDF5F1;
+  --or: #B9852B;
+  --orT: #77561B;
+  --orL: #F4EAD3;
+  --orL2: #FBF7EC;
+  --orB: #E5D3A8;
+  --te: #3F7A5A;
+  --teT: #2E5B43;
+  --teL: #E1EEE6;
+  --mint: #AFC9B8;
+  --red: #A4473A;
+  --redT: #8E3A2F;
+  --hl: #F1E3A6;
+  --f: 'SUIT Variable', 'SUIT', 'Pretendard Variable', Pretendard, 'Malgun Gothic', system-ui, sans-serif;
+}
+
+* { box-sizing: border-box; min-width: 0; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+  font: 15px/1.6 var(--f);
+  letter-spacing: -.005em;
+  overflow: hidden;
+  word-break: keep-all;
+  overflow-wrap: break-word;
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 3px solid var(--co); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
+
+#root { flex: 1; min-height: 0; display: flex; flex-direction: column; position: relative; }
+.screen-center { flex: 1; display: grid; place-items: center; }
+
+/* 공통 부품 */
+.ic { width: 20px; height: 20px; flex: none; fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
+.ic.s { width: 16px; height: 16px; }
+.sr { position: absolute !important; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.num { font-variant-numeric: tabular-nums; }
+.mut { color: var(--mut); }
+.m0 { margin: 0; }
+
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+  min-height: 40px; padding: 0 16px; border-radius: 22px; border: 1px solid transparent;
+  background: var(--co); color: #fff; font-weight: 600; font-size: 15px;
+  text-decoration: none; white-space: nowrap; transition: filter .15s;
+}
+.btn:hover { filter: brightness(1.08); }
+.btn.dk { background: var(--ink); }
+.btn.ln { background: #fff; border-color: var(--line2); color: var(--ink); }
+.btn.ln:hover, .btn.gh:hover { background: var(--bg); filter: none; }
+.btn.gh { background: transparent; color: var(--ink2); }
+.btn.rd { background: var(--red); }
+.btn.sm { min-height: 34px; padding: 0 12px; font-size: 14px; border-radius: 18px; }
+.btn:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+
+.ib {
+  width: 40px; height: 40px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: 8px; background: transparent; color: var(--mut);
+  text-decoration: none; position: relative;
+}
+.ib:hover { background: var(--bg); color: var(--ink); }
+.ib.s { width: 34px; height: 34px; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 4px;
+  padding: 0 8px; border-radius: 6px; font-size: 12.5px; font-weight: 600;
+  line-height: 1.7; background: var(--bg); color: var(--ink2); white-space: nowrap;
+}
+.pill.ok { background: var(--teL); color: var(--teT); }
+.pill.wt { background: var(--orL); color: var(--orT); }
+.pill.co { background: var(--coL); color: var(--co2); }
+.pill.no { background: #F4E4E0; color: var(--redT); }
+
+.av {
+  width: 36px; height: 36px; flex: none; border-radius: 10px;
+  display: inline-grid; place-items: center; font-weight: 700; font-size: 15px;
+  line-height: 1; overflow: hidden; background: var(--coL); color: var(--co2);
+}
+.av img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.av.s { width: 26px; height: 26px; border-radius: 8px; font-size: 12px; }
+.av.l { width: 48px; height: 48px; border-radius: 14px; font-size: 19px; }
+
+.inp {
+  width: 100%; min-height: 42px; padding: 0 14px;
+  border: 1px solid var(--line2); border-radius: 8px; background: #fff; font-size: 15px;
+}
+.inp:focus { outline: none; border-color: var(--co); box-shadow: 0 0 0 3px var(--coL); }
+.fld { display: flex; flex-direction: column; gap: 6px; font-size: 14px; font-weight: 500; }
+.err { margin: 0; color: var(--redT); font-size: 14px; min-height: 1.2em; }
+.acts { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 12px; }
+.panel { background: #fff; border: 1px solid var(--line); border-radius: 16px; padding: 20px 22px; }
+.panel > h2 { margin: 0 0 6px; font-size: 16px; font-weight: 700; }
+.sub { margin: 0 0 14px; font-size: 14px; color: var(--mut); line-height: 1.6; }
+.empty {
+  padding: 24px; border: 1px solid var(--line); border-radius: 12px;
+  background: var(--pane); color: var(--mut);
+}
+.empty h3 { margin: 0 0 6px; font-size: 16px; color: var(--ink); }
+.empty p { margin: 0; font-size: 14px; line-height: 1.6; }
+
+.spin {
+  width: 16px; height: 16px; flex: none; border-radius: 50%;
+  border: 2px solid var(--coL); border-top-color: var(--co);
+  animation: spin .8s linear infinite; display: inline-block;
+}
+.spin.lg { width: 32px; height: 32px; border-width: 3px; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes in { from { opacity: 0; transform: translateY(6px); } }
+
+.seg {
+  display: inline-flex; border: 1px solid var(--line2); border-radius: 20px;
+  overflow: hidden; background: #fff;
+}
+.seg button {
+  border: 0; background: #fff; min-height: 34px; padding: 0 14px;
+  font-size: 14px; font-weight: 600; color: var(--mut);
+}
+.seg button[aria-pressed=true] { background: var(--ink); color: #fff; }
+
+.chip {
+  min-height: 36px; padding: 0 12px; border-radius: 8px;
+  border: 1px solid var(--line2); background: #fff; font-size: 13.5px;
+  display: inline-flex; align-items: center; gap: 8px; white-space: nowrap;
+}
+.chip:hover { border-color: var(--co); }
+.chip[aria-pressed=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.stack { display: flex; flex-direction: column; gap: 16px; }
+.row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+
+/* 로그인 랜딩 */
+.land { flex: 1; overflow-y: auto; background: var(--bg); }
+.lhd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 18px clamp(20px, 5vw, 64px); }
+.brand { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
+.hero { display: flex; flex-wrap: wrap; align-items: center; gap: clamp(28px, 5vw, 72px); max-width: 1280px; margin: 0 auto; padding: 4px clamp(20px, 5vw, 64px) 24px; }
+.copy { flex: 1 1 380px; max-width: 560px; display: flex; flex-direction: column; gap: 20px; }
+.hero h1 { margin: 0; font-size: clamp(36px, 4.6vw, 56px); line-height: 1.18; letter-spacing: -.03em; font-weight: 800; }
+.lead { margin: 0; font-size: clamp(16px, 1.4vw, 18px); line-height: 1.7; color: var(--ink2); }
+.cta {
+  display: inline-flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 24px;
+  border: 0; border-radius: 10px; background: var(--ink); color: #fff;
+  font-size: 16px; font-weight: 600; text-decoration: none;
+  transition: transform .15s, box-shadow .15s;
+}
+.cta:hover { transform: translateY(-1px); box-shadow: 0 12px 28px rgba(27, 42, 36, .2); }
+.note2 { margin: 0; display: flex; gap: 10px; align-items: flex-start; max-width: 480px; font-size: 14px; line-height: 1.6; color: var(--mut); }
+.stage { flex: 1 1 440px; display: flex; flex-direction: column; align-items: center; gap: 18px; }
+.boardw { position: relative; width: 100%; max-width: 520px; padding: 52px 44px 44px; }
+.board { position: relative; width: 100%; aspect-ratio: 3/2; }
+.tray { position: absolute; inset: -18px; border-radius: 22px; background: #E7E9EC; }
+.pc { position: absolute; width: 46.667%; height: 70%; transform: translate(var(--x), var(--y)) rotate(var(--r)); transition: transform .95s cubic-bezier(.18, .9, .24, 1.12) var(--d); }
+.board.as .pc:not(.last), .board.dn .pc { transform: none; }
+.board.as .pc.last { transform: translate(34%, 22%) rotate(-6deg); transition-delay: .82s; }
+.board.dn .pc.last { transition-delay: 0s; }
+.pc > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 6px 10px rgba(34, 40, 51, .13)); }
+.pc .lb { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: clamp(13px, 1.2vw, 15px); font-weight: 600; white-space: nowrap; }
+.pc .lb .ic { width: 22px; height: 22px; }
+.bob { position: absolute; inset: 0; }
+.board.as .last .bob { animation: bob 2.6s ease-in-out 1.8s infinite; }
+@keyframes bob { 50% { transform: translateY(-10px) rotate(4deg); } }
+.lastb { position: absolute; inset: 0; border: 0; padding: 0; background: transparent; color: #fff; cursor: default; }
+.board.as .lastb { cursor: pointer; }
+.slot { position: absolute; left: 60%; top: 40%; width: 46.667%; height: 70%; overflow: visible; }
+.board.dn .slot { display: none; }
+.glow { position: absolute; inset: -18px; border-radius: 22px; border: 3px solid var(--te); opacity: 0; pointer-events: none; }
+.board.dn .glow { animation: glow 1.8s ease-out .7s both; }
+@keyframes glow { 35% { opacity: 1; } 100% { opacity: 0; transform: scale(1.03); } }
+.steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; }
+.steps li { display: flex; align-items: center; gap: 8px; padding: 5px 14px 5px 5px; border-radius: 8px; border: 1px solid #D9DCE1; background: #fff; color: var(--mut); font-size: 14px; font-weight: 600; }
+.steps li.on { background: var(--ink); border-color: var(--ink); color: #fff; }
+.steps li.ok { color: var(--ink); }
+.steps .n { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #E7E9EC; color: var(--ink); font-size: 13px; }
+.steps li.on .n { background: #fff; }
+.steps li.ok .n { background: var(--mint); }
+.lcap { margin: 0; max-width: 440px; min-height: 48px; text-align: center; font-size: 14.5px; line-height: 1.65; color: var(--ink2); }
+
+/* 앱 틀 (헤더형) */
+.app {
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto minmax(0, 1fr);
+  position: relative; overflow: hidden;
+}
+.side {
+  background: var(--side); border-bottom: 1px solid var(--line);
+  display: flex; flex-direction: row; align-items: center; gap: 6px;
+  padding: 0 20px; min-height: 60px; position: relative; z-index: 30;
+}
+.side .brand { font-size: 17px; margin-right: 6px; letter-spacing: -.3px; }
+.side .wsx { position: relative; }
+.wsb {
+  display: flex; align-items: center; gap: 8px; min-height: 40px;
+  padding: 4px 12px; border: 1px solid var(--line2); border-radius: 20px;
+  background: #fff; text-align: left; font-size: 14px;
+}
+.wsb:hover { border-color: var(--co); }
+.wsm {
+  position: absolute; top: 46px; left: 0; width: 280px; z-index: 60;
+  display: flex; flex-direction: column; gap: 2px; padding: 6px;
+  border: 1px solid var(--line2); border-radius: 12px; background: #fff;
+  box-shadow: 0 10px 30px rgba(27, 42, 36, .14); animation: in .16s ease-out both;
+}
+.wsm button {
+  display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 10px;
+  border: 0; border-radius: 8px; background: none; text-align: left; font-size: 14px;
+}
+.wsm button:hover { background: var(--bg); }
+.wsm button[aria-current=true] { background: var(--coL2); color: var(--co2); font-weight: 700; }
+.wsm .sep { height: 1px; background: var(--line); margin: 4px 6px; }
+
+.side .nav { display: flex; flex-direction: row; gap: 0; margin-left: 10px; overflow-x: auto; }
+.side .nav a {
+  display: flex; align-items: center; gap: 6px; min-height: 60px; padding: 0 14px;
+  color: var(--ink2); font-size: 15px; text-decoration: none; white-space: nowrap;
+  border-bottom: 3px solid transparent;
+}
+.side .nav a:hover { color: var(--ink); }
+.side .nav a[aria-current=page] { border-bottom-color: var(--co); color: var(--ink); font-weight: 700; }
+
+.badge {
+  min-width: 20px; padding: 1px 6px; border-radius: 10px;
+  background: var(--or); color: #fff; font-size: 11.5px; font-weight: 700; text-align: center;
+}
+
+.side .rt { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.conn {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 4px 10px; border-radius: 999px; background: var(--bg);
+  font-size: 12px; color: var(--mut); white-space: nowrap;
+}
+.conn .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--or); }
+.conn.ok .dot { background: var(--te); }
+.conn.bad .dot { background: var(--red); }
+
+.side .me {
+  display: flex; align-items: center; gap: 8px; text-decoration: none;
+  color: var(--ink); font-size: 14px; font-weight: 600;
+  padding: 4px 10px 4px 4px; border-radius: 22px; border: 1px solid var(--line);
+}
+.side .me:hover { border-color: var(--co); }
+
+/* 본문 */
+.main { display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
+.vh {
+  flex: none; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
+  min-height: 62px; padding: 18px 28px 10px; max-width: 1240px; width: 100%; margin: 0 auto;
+}
+.vh .tt { flex: 1 1 200px; }
+.vh h1 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.5px; }
+.vh .s { margin: 2px 0 0; font-size: 13px; color: var(--mut); }
+.vh .act { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.main #view > *:not(.vh) { max-width: 1240px; width: 100%; margin-left: auto; margin-right: auto; }
+.body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 28px 28px; }
+.wrap { max-width: 1160px; margin: 0 auto; }
+
+.repo-link {
+  display: inline-flex; align-items: center; gap: 6px;
+  max-width: 280px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+  padding: 5px 11px; border-radius: 18px; border: 1px solid var(--line2);
+  background: #fff; color: var(--co2); font-size: 13px; font-weight: 600; text-decoration: none;
+}
+.repo-link:hover { border-color: var(--co); }
+
+/* 팀 대화 / DM */
+.cgrid {
+  flex: 1; min-height: 0; display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: minmax(0, 1fr);
+  padding: 0 28px 20px;
+}
+.ccol {
+  display: flex; flex-direction: column; min-height: 0;
+  background: #fff; border: 1px solid var(--line); border-radius: 16px; overflow: hidden;
+}
+.dmto {
+  flex: none; display: flex; gap: 8px; padding: 10px 18px;
+  border-bottom: 1px solid var(--line); overflow-x: auto; background: var(--pane);
+}
+.dmto .chip { padding-left: 5px; }
+.dmto .chip[aria-pressed=true] .av { box-shadow: 0 0 0 2px #fff; }
+.members-bar {
+  flex: none; display: flex; align-items: center; gap: 6px; padding: 8px 18px;
+  border-bottom: 1px solid var(--line); overflow-x: auto; background: var(--pane);
+  font-size: 13px; color: var(--mut);
+}
+.member-pill {
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 10px 3px 4px;
+  border-radius: 999px; border: 1px solid var(--line); background: #fff;
+  color: var(--ink); font-size: 13px; white-space: nowrap;
+}
+.member-pill:hover:not(:disabled) { border-color: var(--co); }
+.member-pill:disabled { cursor: default; opacity: .85; }
+
+.msgs {
+  flex: 1; min-height: 0; overflow-y: auto; padding: 20px 24px;
+  display: flex; flex-direction: column; gap: 14px;
+}
+.day { display: flex; align-items: center; gap: 12px; color: var(--mut); font-size: 13px; }
+.day::before, .day::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.msg { display: flex; gap: 12px; animation: in .2s ease-out both; }
+.msg .who {
+  padding: 0; border: 0; background: none; font: inherit;
+  font-weight: 700; font-size: 14px; color: var(--ink); cursor: pointer; border-radius: 4px;
+}
+.msg .who:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
+.msg .who:disabled { cursor: default; }
+.msg time { margin-left: 8px; font-size: 12px; color: var(--mut); }
+.msg p { margin: 3px 0 0; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg.cont { margin-top: -10px; }
+.msg.cont > .av { visibility: hidden; height: 0; }
+
+.cmp { flex: none; padding: 12px 20px 16px; border-top: 1px solid var(--line); background: #fff; }
+.cbar { display: flex; gap: 8px; align-items: center; }
+.cbar .inp { flex: 1; }
+.send {
+  width: 44px; height: 44px; flex: none; display: grid; place-items: center;
+  border: 0; border-radius: 10px; background: var(--co); color: #fff;
+}
+.send:hover { filter: brightness(1.08); }
+
+/* AI 승인 창 FAB & Drawer (미구현 상태) */
+.fab {
+  position: absolute; right: 24px; bottom: 24px; z-index: 55;
+  width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line2);
+  background: #fff; display: grid; place-items: center; padding: 0; color: var(--ink);
+  box-shadow: 0 6px 20px rgba(27, 42, 36, .16); transition: transform .15s, box-shadow .15s;
+}
+.fab:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(27, 42, 36, .2); }
+.fab[aria-expanded=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+.drw {
+  position: absolute; right: 24px; bottom: 88px; z-index: 50;
+  width: min(400px, calc(100% - 32px)); height: min(460px, calc(100% - 120px));
+  border: 1px solid var(--line2); border-radius: 16px; overflow: hidden;
+  background: #fff; box-shadow: 0 20px 60px rgba(27, 42, 36, .22);
+  display: flex; flex-direction: column;
+  transform: translateY(12px) scale(.97); transform-origin: bottom right;
+  opacity: 0; visibility: hidden; transition: transform .18s, opacity .18s, visibility .18s;
+}
+.app.drw-open .drw { transform: none; opacity: 1; visibility: visible; }
+.drh { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); }
+.drh h2 { margin: 0; flex: 1; font-size: 16px; }
+.drb { flex: 1; overflow-y: auto; padding: 16px; }
+
+/* 워크스페이스 선택 / 설정 / 자료실 */
+.ob { flex: 1; overflow-y: auto; }
+.obtop { display: flex; align-items: center; gap: 12px; padding: 14px 24px; border-bottom: 1px solid var(--line); background: #fff; }
+.obtop .sp { flex: 1; }
+.obin { max-width: 960px; margin: 0 auto; padding: clamp(24px, 5vw, 48px) 24px 48px; }
+.obin > h1 { margin: 0 0 6px; font-size: clamp(24px, 3vw, 32px); letter-spacing: -.02em; }
+.obin > p { margin: 0 0 24px; color: var(--mut); }
+.obg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 360px), 1fr)); gap: 20px; align-items: start; }
+.wsrow {
+  width: 100%; display: flex; align-items: center; gap: 14px; padding: 14px; margin-top: 10px;
+  border: 1px solid var(--line); border-radius: 10px; background: var(--pane); text-align: left;
+}
+.wsrow:hover { border-color: var(--co); }
+.t2 { flex: 1; display: flex; flex-direction: column; line-height: 1.45; }
+.t2 > span { font-size: 13.5px; color: var(--mut); }
+.go { display: flex; align-items: center; gap: 4px; color: var(--co); font-weight: 600; font-size: 14px; }
+
+.setg { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); gap: 20px; align-items: start; }
+.acc { display: flex; align-items: center; gap: 12px; padding: 12px 0; border-top: 1px solid var(--line); flex-wrap: wrap; }
+.acc:first-child { border-top: 0; }
+.acc .ai { width: 38px; height: 38px; flex: none; border-radius: 10px; display: grid; place-items: center; background: var(--c, var(--coL)); }
+
+.gh-repos { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 12px; margin-top: 14px; }
+.repo-card {
+  background: #fff; border: 1px solid var(--line); border-radius: 12px;
+  padding: 14px 16px; display: flex; flex-direction: column; gap: 8px;
+  text-decoration: none; color: inherit;
+}
+.repo-card:hover { border-color: var(--co); }
+.repo-name { font-weight: 700; color: var(--co2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.repo-desc { color: var(--mut); font-size: 13.5px; flex: 1; }
+.repo-meta { display: flex; gap: 10px; font-size: 12.5px; color: var(--mut); flex-wrap: wrap; }
+
+/* 모달 & 토스트 */
+.mwrap {
+  position: fixed; inset: 0; z-index: 90; display: grid; place-items: center;
+  padding: 16px; background: rgba(27, 42, 36, .4);
+}
+.modal {
+  width: min(460px, 100%); max-height: 100%; overflow-y: auto;
+  background: #fff; border-radius: 14px; padding: 24px;
+  box-shadow: 0 18px 50px rgba(27, 42, 36, .22);
+}
+.modal h2 { margin: 0 0 6px; font-size: 19px; }
+.toast {
+  position: fixed; left: 50%; top: 52px; transform: translate(-50%, -12px);
+  padding: 11px 18px; border-radius: 10px; background: var(--ink); color: #fff;
+  font-size: 14px; opacity: 0; pointer-events: none;
+  transition: opacity .2s, transform .2s; z-index: 100; max-width: calc(100% - 32px);
+}
+.toast.on { opacity: 1; transform: translate(-50%, 0); }
+
+@media (max-width: 900px) {
+  .side { padding: 0 12px; flex-wrap: wrap; }
+  .side .nav { order: 3; width: 100%; margin: 0; }
+  .side .nav a { min-height: 44px; }
+  .side .brand span, .conn-text { display: none; }
+  .cgrid { padding: 0 12px 12px; }
+  .vh { padding: 14px 14px 6px; }
+  .body { padding: 14px; }
+}
+@media (max-width: 640px) {
+  .fab { right: 14px; bottom: 14px; }
+  .drw { right: 8px; bottom: 76px; width: calc(100% - 16px); }
+}
+
+/* 예시 화면에만 더한 스타일. 위쪽은 app.css 원본 그대로 */
+.msg{animation:none}.fresh{animation:in .2s ease-out both}
+[hidden]{display:none!important}
+h1:focus{outline:none}
+.btn:active,.chip:active{transform:translateY(1px)}
+.btn.tx{background:none;color:var(--co);padding:0 6px;min-height:34px;font-size:14px}.btn.tx:hover{text-decoration:underline;text-underline-offset:3px;filter:none}
+.demo{flex:none;display:flex;align-items:center;gap:10px 14px;padding:7px 20px;background:var(--ink);color:#fff;font-size:13px;z-index:40}
+.demo b{white-space:nowrap}.demo .sp{flex:1}.demo label{display:flex;align-items:center;gap:6px;white-space:nowrap}
+.demo select{min-height:32px;max-width:210px;border:1px solid #5B6C64;border-radius:8px;background:#2A3B34;color:#fff;padding:0 8px;font-size:13px}
+.demo :focus-visible{outline-color:#fff}
+.acct{display:inline-flex;align-items:center;gap:6px;min-height:34px;padding:0 8px;border-radius:8px;color:var(--ink2);font-size:13px;text-decoration:none;white-space:nowrap}
+.acct:hover{background:var(--bg)}
+.dot{width:8px;height:8px;border-radius:50%;background:#8C9690;flex:none;display:inline-block}.dot.g{background:var(--te)}.dot.y{background:var(--or)}
+.wsb span{max-width:150px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.side .nav{scrollbar-width:none}
+.vh p.s,.sub,.body .mut{color:var(--ink2)}
+.note{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:10px 14px;border-radius:10px;background:var(--coL2);font-size:14px;color:var(--co2)}
+.note.w{background:var(--orL);color:var(--orT)}.note.e{background:#F4E4E0;color:var(--redT)}.note .t{flex:1 1 220px}
+.gap{margin-bottom:16px}
+.two{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,1fr);gap:20px;align-items:start}
+.li{display:flex;align-items:center;gap:12px;padding:12px 0;border-top:1px solid var(--line);flex-wrap:wrap}.li:first-of-type{border-top:0}
+.li .t2 b{font-weight:600}.li .t2{flex:1 1 180px}.li .t2>span{color:var(--ink2)}
+.panel>h2{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.panel>h2 .sp{flex:1}
+.fg{display:grid;grid-template-columns:repeat(auto-fit,minmax(130px,1fr));gap:12px}.fg .w{grid-column:1/-1}
+textarea.inp{padding:10px 14px;min-height:78px;resize:vertical;line-height:1.6}
+.inp[aria-invalid=true]{border-color:var(--red)}
+.ck{display:flex;align-items:center;gap:8px;min-height:34px;font-size:14px;font-weight:500}.ck input{width:18px;height:18px;accent-color:var(--co)}
+/* 승인 카드 */
+.ac{border:1px solid var(--line2);border-radius:12px;background:#fff;padding:14px 16px;max-width:560px}
+.ac+.ac{margin-top:10px}.ac .hd{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);font-weight:600}.ac .hd .sp{flex:1}
+.ac h3{margin:6px 0 2px;font-size:16px;line-height:1.4}.ac .wh{margin:0;font-size:14px;color:var(--ink2)}
+.ac dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 12px;margin:10px 0 0;font-size:13.5px}.ac dt{color:var(--mut)}.ac dd{margin:0}
+.diff{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin:8px 0 0;font-size:14px}.diff del{color:var(--mut)}.diff ins{text-decoration:none;font-weight:700;background:var(--orL);border-radius:4px;padding:0 5px}
+.grp{margin:18px 0 8px;font-size:14px;font-weight:700;display:flex;gap:6px}.grp:first-child{margin-top:0}
+.inmsg{margin:-4px 0 0 48px}
+.src{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:13px;color:var(--ink2);margin-top:6px}
+.sel{position:absolute;bottom:100%;left:0;margin-bottom:6px;width:260px;z-index:5;background:#fff;border:1px solid var(--line2);border-radius:10px;box-shadow:0 10px 30px rgba(27,42,36,.14);padding:4px}
+.sel button{width:100%;text-align:left;border:0;background:var(--coL2);border-radius:8px;padding:8px 10px;font-size:14px}.sel small{display:block;color:var(--ink2)}
+.cbar{position:relative}.aist{display:flex;align-items:center;gap:8px;font-size:13px;color:var(--ink2);margin:0 0 8px}
+.pop{position:absolute;right:24px;bottom:92px;width:min(340px,calc(100% - 28px));z-index:45;background:#fff;border:1px solid var(--line2);border-radius:14px;box-shadow:0 14px 40px rgba(27,42,36,.2);padding:12px 14px;animation:in .2s ease-out both}
+.pop .hd{display:flex;align-items:center;gap:8px;font-size:13px;font-weight:700}.pop .hd .ib{margin-left:auto}.pop p{margin:2px 0 0}
+/* 서랍 */
+.drw{height:min(660px,calc(100% - 170px));width:min(430px,calc(100% - 32px))}
+.drw.ct{bottom:auto;top:68px;transform-origin:top right}
+.tabs{display:flex;gap:4px;border-bottom:1px solid var(--line);padding:0 12px;overflow-x:auto;scrollbar-width:none;flex:none}
+.tabs button{border:0;background:none;min-height:44px;padding:0 10px;font-size:14px;font-weight:600;color:var(--ink2);border-bottom:3px solid transparent;white-space:nowrap}
+.tabs button[aria-selected=true]{color:var(--ink);border-color:var(--co)}.tabs button:focus-visible{outline-offset:-3px}
+.drf{border-top:1px solid var(--line);padding:12px}
+.qa{margin-bottom:18px}.qa .q{margin:0 0 6px auto;width:fit-content;max-width:88%;background:var(--coL);border-radius:12px;padding:8px 12px;font-size:14.5px}.qa .an{font-size:14.5px}.qa .an p{margin:0 0 4px}
+.fab .badge{position:absolute;top:-5px;right:-5px}
+/* 회의 */
+.meet{flex:1;min-height:0;display:grid;grid-template-columns:minmax(0,1.6fr) minmax(320px,1fr);grid-template-rows:minmax(0,1fr) auto;gap:14px;padding:0 28px 20px}
+.mbox{background:#fff;border:1px solid var(--line);border-radius:16px;min-height:0;display:flex;flex-direction:column;overflow:hidden}
+.ppl{display:flex;flex-wrap:wrap;gap:8px;padding:14px 18px;border-bottom:1px solid var(--line)}
+.pp{display:flex;align-items:center;gap:8px;padding:5px 12px 5px 5px;border-radius:12px;border:1px solid var(--line);font-size:14px;font-weight:600}.pp small{font-weight:500;color:var(--ink2)}
+.pp.on{border-color:var(--te);background:var(--teL)}
+.cap{flex:1;overflow-y:auto;padding:14px 18px;display:flex;flex-direction:column;gap:12px}
+.ln1{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;font-size:15px}.ln1 b{font-size:14px}.ln1 p{margin:0}.ln1 small{color:var(--ink2);font-size:13px}
+.ln1 .btn.tx{min-height:24px;font-size:13px}
+.ctl{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:center}.ctl .sp{flex:1}
+.rec{display:inline-flex;align-items:center;gap:8px;font-weight:600;font-size:14px}.rec i{width:10px;height:10px;border-radius:50%;background:var(--red)}
+.kd{display:inline-flex;align-items:center;gap:6px;font-size:13px;font-weight:700}
+.cnd{padding:12px 0;border-top:1px solid var(--line)}.cnd:first-child{border-top:0;padding-top:0}.cnd h3{margin:2px 0;font-size:15.5px}.cnd p{margin:4px 0 0;font-size:14px}
+mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 2px}
+.stg{list-style:none;margin:0;padding:0}.stg li{display:flex;gap:12px;align-items:center;padding:14px 0;border-top:1px solid var(--line);color:var(--mut);font-weight:600}.stg li:first-child{border:0}.stg li.on{color:var(--ink)}.stg li.ok{color:var(--teT)}
+.stg .c{width:26px;height:26px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line2);font-size:13px}.stg .ok .c{background:var(--teL);border-color:var(--teL)}
+/* 달력 */
+.cal{border:1px solid var(--line);border-radius:14px;overflow:hidden;background:#fff}
+.cw{display:grid;grid-template-columns:repeat(7,minmax(0,1fr))}.cw.h{background:var(--pane);font-size:13px;font-weight:600;color:var(--ink2);text-align:center}.cw.h span{padding:8px 0}
+.cd{min-height:104px;padding:6px;border-top:1px solid var(--line);border-left:1px solid var(--line);display:flex;flex-direction:column;gap:3px}.cd:nth-child(7n+1){border-left:0}
+.cd .n{align-self:flex-start;min-width:26px;height:26px;padding:0 4px;border:0;background:none;border-radius:13px;font-size:13px;font-weight:600}.cd .n:hover{background:var(--coL2)}
+.cd.out .n{color:#8C9690;font-weight:400}.cd.td .n{background:var(--co);color:#fff}
+.ev{display:flex;align-items:center;gap:4px;width:100%;border:0;border-radius:6px;background:var(--coL);color:var(--co2);padding:2px 6px;font-size:12.5px;font-weight:600;text-align:left;line-height:1.5}
+.ev span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.ev .ic{width:13px;height:13px}.ev.me{background:#ECEFED;color:var(--ink2)}.ev.meeting{background:var(--co);color:#fff}.ev.todo{background:var(--teL);color:var(--teT)}
+.ev.new{background:var(--teL);color:var(--teT);border:1px dashed var(--te)}.ev.chg{background:var(--orL);color:var(--orT);border:1px dashed var(--or)}
+.ev:hover{filter:brightness(.96)}.more{border:0;background:none;font-size:12.5px;text-align:left;padding:0 6px;color:var(--ink2);font-weight:600}
+.sm .cd{min-height:58px;padding:4px}.sm .ev span{font-size:11.5px}
+.agenda{display:none}
+.tg{display:grid;grid-template-columns:52px repeat(var(--n),minmax(0,1fr));overflow:auto;max-height:620px}
+.tg .hh{position:sticky;top:0;background:var(--pane);z-index:2;text-align:center;font-size:13px;font-weight:600;padding:8px 2px;border-bottom:1px solid var(--line)}.tg .hh.td{color:var(--co)}
+.tg .ad{border-left:1px solid var(--line);border-bottom:1px solid var(--line);padding:3px;min-height:32px;display:flex;flex-direction:column;gap:2px}
+.tg .hr{height:44px;font-size:12px;color:var(--ink2);text-align:right;padding-right:8px;transform:translateY(-8px)}.tg .hr:first-child{transform:none}
+.tg .dc{position:relative;border-left:1px solid var(--line);background:repeating-linear-gradient(#fff 0 43px,var(--line) 43px 44px)}
+.tg .dc .ev{position:absolute;left:3px;width:calc(100% - 6px);align-items:flex-start;padding:4px 6px}.tg .dc .ev span{white-space:normal}
+/* 목표 */
+.bar{height:10px;border-radius:5px;background:var(--line);overflow:hidden}.bar i{display:block;height:100%;background:var(--te);transform-origin:left;transition:transform .25s ease-out}
+.goalh{display:grid;grid-template-columns:minmax(0,1fr) 220px;gap:24px;align-items:end}.goalh h2{margin:0;font-size:21px;line-height:1.35}.pct{font-size:30px;font-weight:800;line-height:1.2}
+.ms{display:flex;flex-wrap:wrap;gap:6px 20px;margin:14px 0 0;padding:0;list-style:none;font-size:14px}.ms li{display:flex;gap:6px;align-items:center}
+.wiz{list-style:none;padding:0;margin:0 0 20px;display:flex;gap:8px;flex-wrap:wrap;font-size:14px;font-weight:600;color:var(--mut)}.wiz li{padding:4px 12px;border-radius:8px;background:#fff;border:1px solid var(--line)}.wiz li[aria-current]{background:var(--ink);color:#fff;border-color:var(--ink)}
+.cen{max-width:520px;margin:clamp(24px,8vh,90px) auto;padding:0 20px;width:100%}.cen .panel{padding:32px}.cen h1{margin:14px 0 8px;font-size:25px;line-height:1.35;letter-spacing:-.02em}
+.modal.wd{width:min(620px,100%)}.modal .sub{margin-bottom:16px}.mact{display:flex;justify-content:flex-end;gap:8px;flex-wrap:wrap;margin-top:20px}
+.cmpv{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-top:12px}.cmpv>div{background:var(--pane);border-radius:10px;padding:12px}.cmpv h3{margin:0 0 4px;font-size:14px}.cmpv p{margin:0;font-size:14px}
+.btn.ln,.btn.gh,.btn.tx{transition:background .15s}
+@media (max-width:1240px) and (min-width:901px){.side .nav a{padding:0 10px}.side .me span:last-child,.ctb span:not(.badge){display:none}.wsb span{max-width:100px}}
+@media (max-width:900px){.two,.meet{grid-template-columns:minmax(0,1fr)}.meet{display:flex;flex-direction:column;overflow-y:auto;padding:0 14px 14px}.mbox{flex:none;height:420px}.ctl{order:3}.side{padding-top:8px}.demo{padding:7px 12px;overflow-x:auto}.demo b span{display:none}.wsb span{max-width:120px}}
+@media (max-width:640px){
+.side .me span:last-child,.ctb span:not(.badge),.acct em{display:none}.acct{padding:0 6px}.side .brand{margin:0;font-size:0;gap:0}.wsb span{max-width:92px}
+.demo .sp{display:none}.demo label span{display:none}.demo select{max-width:150px}
+.inmsg{margin-left:0}.ac .acts .btn{width:100%}.msgs{padding:16px 14px}.cmp{padding:10px 12px 14px;padding-right:12px}
+.vh h1{font-size:21px}.panel{padding:16px}.goalh{grid-template-columns:1fr;gap:14px}.cmpv{grid-template-columns:1fr}
+.cd{min-height:56px;align-items:center;padding:4px 2px}.cd .ev span,.cd .ev .ic,.cd .more{display:none}.cd .ev{width:18px;height:6px;padding:0;min-height:0}.agenda{display:block;margin-top:16px}
+.tg{min-width:0;grid-template-columns:40px repeat(var(--n),minmax(82px,1fr))}
+.drw{height:min(620px,calc(100% - 180px))}.drw.ct{top:112px;height:min(620px,calc(100% - 130px))}
+.pop{right:14px;bottom:78px}.vchat .fab{bottom:88px}.vchat .pop{bottom:150px}.vchat .drw:not(.ct){bottom:150px;height:min(560px,calc(100% - 270px))}
+.mact .btn{flex:1 1 auto}.body{padding-bottom:86px}.btn.sm{min-height:40px}.vh .act{justify-content:flex-start}}
+.vchat .fab{bottom:104px;right:44px}.vchat .pop{bottom:168px;right:44px}.vchat .drw:not(.ct){bottom:168px;right:44px;height:min(660px,calc(100% - 250px))}
+@media (max-width:900px){.vchat .fab,.vchat .pop,.vchat .drw:not(.ct){right:22px}}
+@media (max-width:640px){.vchat .drw:not(.ct){right:8px}.vmeet .fab{display:none}}
+.vmeet .fab{bottom:88px}
+select.inp{appearance:none;-webkit-appearance:none;padding-right:34px;background:#fff url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 24 24' fill='none' stroke='%2343524B' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E") no-repeat right 10px center}
+input.inp[type=date],input.inp[type=time]{-webkit-appearance:none;appearance:none;height:42px}
+.land{display:flex;flex-direction:column}.land .hero{margin:auto;width:100%;padding-bottom:9vh}
+.vh .ic.s{color:inherit;margin:0}
+.fld .err:empty{display:none}
+@media (max-width:900px){.body{padding-bottom:86px}}
+@media (max-width:640px){.acct{display:none}}
+.gsync{display:flex;align-items:center;gap:8px 10px;flex-wrap:wrap;font-size:14px;color:var(--ink2)}.gsync>.ic{color:var(--te)}.gsync .t{flex:1 1 240px}.gsync b{color:var(--ink)}
+.ev .sy{margin-left:auto}.sm .ev .sy{display:none}
+.leg{list-style:none;display:flex;flex-wrap:wrap;gap:6px 18px;margin:12px 0 0;padding:0;font-size:13px;color:var(--ink2)}.leg li{display:flex;align-items:center;gap:6px}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-chat" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></symbol><symbol id="i-dm" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zM4 21a8 8 0 0 1 16 0"/></symbol><symbol id="i-inbox" viewBox="0 0 24 24"><path d="M4 13l3-8h10l3 8v6H4zM4 13h5l1 2h4l1-2h5"/></symbol><symbol id="i-mic" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 1 3 3v5a3 3 0 0 1-6 0V6a3 3 0 0 1 3-3zM5 11a7 7 0 0 0 14 0M12 18v3"/></symbol><symbol id="i-cal" viewBox="0 0 24 24"><path d="M4 6h16v14H4zM4 10h16M8 3v5M16 3v5"/></symbol><symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol><symbol id="i-brief" viewBox="0 0 24 24"><path d="M4 7h16v13H4zM9 7V4h6v3M4 12h16"/></symbol><symbol id="i-user" viewBox="0 0 24 24"><path d="M12 12a4 4 0 1 0-4-4 4 4 0 0 0 4 4zM4 21a8 8 0 0 1 16 0"/></symbol><symbol id="i-doc" viewBox="0 0 24 24"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h6"/></symbol><symbol id="i-code" viewBox="0 0 24 24"><path d="M9 8l-4 4 4 4M15 8l4 4-4 4"/></symbol><symbol id="i-check" viewBox="0 0 24 24"><path d="M5 12.5l4.5 4.5L19 7"/></symbol><symbol id="i-checkc" viewBox="0 0 24 24"><path d="M12 3.5a8.5 8.5 0 1 0 0 17 8.5 8.5 0 0 0 0-17zM8 12.3l2.7 2.7 5.5-5.5"/></symbol><symbol id="i-x" viewBox="0 0 24 24"><path d="M6 6l12 12M18 6 6 18"/></symbol><symbol id="i-edit" viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4"/></symbol><symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-send" viewBox="0 0 24 24"><path d="M4 12l16-8-6 16-2.5-6.5z"/></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="M9 13l6-6a2.5 2.5 0 0 1 3.5 3.5l-8 8a4.5 4.5 0 0 1-6.4-6.4l7.4-7.4"/></symbol><symbol id="i-lock" viewBox="0 0 24 24"><path d="M6 11h12v10H6zM8.5 11V7.5a3.5 3.5 0 0 1 7 0V11"/></symbol><symbol id="i-chevR" viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></symbol><symbol id="i-chevD" viewBox="0 0 24 24"><path d="M6 9l6 6 6-6"/></symbol><symbol id="i-logout" viewBox="0 0 24 24"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4M16 17l5-5-5-5M21 12H9"/></symbol><symbol id="i-login" viewBox="0 0 24 24"><path d="M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4M10 17l5-5-5-5M15 12H3"/></symbol><symbol id="i-ext" viewBox="0 0 24 24"><path d="M14 4h6v6M20 4l-9 9M18 14v6H4V6h6"/></symbol><symbol id="i-users" viewBox="0 0 24 24"><path d="M9 11a4 4 0 1 0 0-8 4 4 0 0 0 0 8zM2 21a7 7 0 0 1 14 0M16 3.5a4 4 0 0 1 0 7.5M18 14a6 6 0 0 1 4 7"/></symbol><symbol id="i-down" viewBox="0 0 24 24"><path d="M12 4v11m-5-5 5 5 5-5M5 20h14"/></symbol>
+<symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3m-9 0 1 13h10l1-13M10 11v5m4-5v5"/></symbol>
+<symbol id="i-chev" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+<symbol id="i-l" viewBox="0 0 24 24"><path d="m15 6-6 6 6 6"/></symbol>
+<symbol id="i-r" viewBox="0 0 24 24"><path d="m9 6 6 6-6 6"/></symbol>
+<symbol id="i-pause" viewBox="0 0 24 24"><path d="M9 5v14m6-14v14"/></symbol>
+<symbol id="i-play" viewBox="0 0 24 24"><path d="m8 5 11 7-11 7z"/></symbol>
+<symbol id="i-micoff" viewBox="0 0 24 24"><path d="M9 9V6a3 3 0 0 1 6 0v5m-1 3a3 3 0 0 1-5-2M6 11a6 6 0 0 0 9 5.2M18 11a6 6 0 0 1-.6 2.6M12 17v4M4 4l16 16"/></symbol>
+<symbol id="i-al" viewBox="0 0 24 24"><path d="M12 4 3 20h18zM12 10v4m0 3v.01"/></symbol>
+<symbol id="i-sync" viewBox="0 0 24 24"><path d="M20 11a8 8 0 0 0-14-5L4 8m0-4v4h4M4 13a8 8 0 0 0 14 5l2-2m0 4v-4h-4"/></symbol>
+<symbol id="i-wait" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 8v4l3 2"/></symbol>
+</svg>
+<div class="demo" id="demo" role="region" aria-label="예시 화면 조작"></div>
+<div id="root"></div>
+<div id="modal"></div>
+<div class="toast" id="toast" role="status"></div>
+<div class="sr" id="live" aria-live="polite"></div>
+<script>
+"use strict";
+/* Puzzle 예시 화면. 서버 없이 가짜 데이터로만 움직인다. 기준: docs/UI_SPEC.md */
+const $ = (s, r = document) => r.querySelector(s), $$ = (s, r = document) => [...r.querySelectorAll(s)];
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ic = (n, c = "") => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"></use></svg>`;
+function piece(e) {
+  const K = [["L", [35, 0]], ["C", [35, 0], [40, 0], [38, 5]], ["C", [35, 12], [37, 20], [50, 20]], ["C", [63, 20], [65, 12], [62, 5]], ["C", [60, 0], [65, 0], [65, 0]], ["L", [100, 0]]];
+  const P = (x, y) => (x + 20).toFixed(1) + "," + (y + 20).toFixed(1);
+  const sd = (k, f) => k ? K.map((s) => s[0] + s.slice(1).map((q) => f(q[0], q[1] * k)).join(" ")).join(" ") : "L" + f(100, 0);
+  return "M" + P(0, 0) + " " + sd(e[0], (u, v) => P(u, -v)) + " " + sd(e[1], (u, v) => P(100 + v, u)) + " " + sd(e[2], (u, v) => P(100 - u, 100 + v)) + " " + sd(e[3], (u, v) => P(-v, 100 - u)) + " Z";
+}
+const LP = piece([-1, 1, 1, -1]);
+const logo = (z, f = "#1F5C4A") => `<svg width="${z}" height="${z}" viewBox="0 0 140 140" aria-hidden="true"><path d="${LP}" fill="${f}"/></svg>`;
+
+/* ── 가짜 데이터 ── */
+const TODAY = "2027-01-04";
+const P = { A: "팀원 A", B: "팀원 B", C: "팀원 C", D: "팀원 D", E: "팀원 E" };
+const TINT = { A: "#DCEBE4;color:#174638", B: "#F4EAD3;color:#77561B", C: "#DFE4EF;color:#33456C", D: "#E1EEE6;color:#2E5B43", E: "#ECEFED;color:#43524B", F: "#F4E4E0;color:#8E3A2F" };
+const av = (k, c = "") => k === "Z" ? `<span class="av ${c}" aria-hidden="true">${logo(c ? 18 : 24)}</span>` : `<span class="av ${c}" style="background:${TINT[k] || TINT.E}" aria-hidden="true">${k}</span>`;
+const WS = [["w1", "캡스톤 프로젝트", "#1F5C4A", 5], ["w2", "앱 공모전", "#B9852B", 3]];
+const S = {
+  role: "pm", st: "ok", view: "login", arg: "", drw: null, aiTab: "cards", ctTab: "list", lang: "ko", wsm: false, dm: null, pop: null, popShut: false,
+  google: "ok", github: "expired", done: false, pmKey: null, edit: null, orig: {}, reqs: [["F", "신청자 F", "가입 요청"], ["G", "신청자 G", "새 링크 요청"]], ws: "캡스톤 프로젝트", model: "Qwen4 (로컬 AI)", shared: "캡스톤 공용 캘린더",
+  msgs: [
+    { id: 1, by: "B", at: "오후 2:10", t: "검토 회의를 1월 8일 오후 2시에 열자.", card: "k1" },
+    { id: 2, by: "C", at: "오후 2:12", t: "좋아요. 저는 그때 가능합니다." },
+    { id: 3, by: "D", at: "오후 2:15", t: "그리고 다음 주 주간 회의는 11시로 한 시간 늦춰요.", card: "k2" },
+    { id: 4, by: "A", at: "오후 2:18", t: "@puzzle 배포일을 언제로 정했어?" },
+    { id: 5, by: "Z", at: "오후 2:18", ans: { t: "1월 20일로 정했습니다.", why: "검토 기간이 일주일 필요합니다.", src: "기획 회의 · 팀원 B · 14:22", st: "ok" } },
+  ],
+  cards: [
+    { id: "k1", kind: "새 일정", type: "event", st: "pending", g: "팀 대화 · 1월 4일", f: { t: "검토 회의", d: "2027-01-08", s: "14:00", e: "15:00", scope: "team" }, by: "팀원 B", q: "검토 회의를 1월 8일 오후 2시에 열자.", why: "날짜와 시간이 정해진 모임 제안입니다.", to: "일정표, 공용 캘린더", acc: "워크스페이스 공용 계정" },
+    { id: "k2", kind: "일정 변경", type: "update", st: "pending", g: "팀 대화 · 1월 4일", ev: "e2", f: { t: "주간 회의", d: "2027-01-11", s: "11:00", e: "12:00", scope: "team" }, by: "팀원 D", q: "다음 주 주간 회의는 11시로 한 시간 늦춰요.", why: "이미 있는 주간 회의의 시간을 바꾸는 말입니다.", to: "일정표, 공용 캘린더", acc: "워크스페이스 공용 계정" },
+    { id: "k3", kind: "일정 변경", type: "pick", st: "pending", g: "팀 대화 · 1월 4일", sim: ["e5", "e6"], f: { t: "자료 점검", d: "", s: "15:30", e: "16:30", scope: "team" }, by: "팀원 C", q: "자료 점검은 3시 반으로 바꿀게요.", why: "비슷한 일정이 2건 있어 하나를 골라야 합니다.", to: "일정표, 공용 캘린더", acc: "워크스페이스 공용 계정" },
+    { id: "k4", kind: "할 일", type: "todo", st: "pending", g: "기획 회의 · 12월 29일", f: { t: "발표 자료 초안 검토", d: "2027-01-07", who: "" }, by: "화자 1", q: "제가 초안을 검토할게요.", why: "누가 말했는지 확실하지 않아 담당자를 비워 두었습니다.", to: "할 일 목록", acc: "Puzzle 내부" },
+    { id: "k5", kind: "결정", type: "decision", st: "pending", g: "기획 회의 · 12월 29일", f: { t: "발표 자료는 PDF로 통일한다" }, by: "팀원 C", q: "발표 자료는 전부 PDF로 맞추죠.", why: "반대 의견 없이 동의한 발화가 이어졌습니다.", to: "결정 기록", acc: "Puzzle 내부" },
+    { id: "k6", kind: "GitHub 이슈", type: "issue", st: "pending", need: "github", g: "기획 회의 · 12월 29일", f: { t: "로그인 실패 안내 화면 추가", x: "로그인을 취소하면 이유와 다시 로그인 버튼을 보여 준다." }, by: "팀원 B", q: "로그인 실패 화면은 이슈로 남겨 주세요.", why: "이슈 등록을 요청하는 말입니다.", to: "GitHub", acc: "내 GitHub" },
+    { id: "k7", kind: "공유 자료", type: "doc", st: "failed", g: "기획 회의 · 12월 29일", f: { t: "기획 회의 요약", x: "발표 순서와 담당을 정리했습니다." }, by: "팀원 B", q: "회의 내용은 정리해서 공유해 주세요.", why: "회의 내용을 공유하기로 했습니다.", to: "Google Docs", acc: "내 Google", err: "Google Docs에 저장하지 못했습니다. 자료실에는 저장했습니다." },
+  ],
+  evs: [
+    { id: "e1", t: "발표 연습", d: "2027-01-08", s: "14:00", e: "15:00", scope: "team", k: "event", sync: 1, x: "발표 순서대로 한 번 맞춰 봅니다." },
+    { id: "e2", t: "주간 회의", d: "2027-01-11", s: "10:00", e: "11:00", scope: "team", k: "meeting", sync: 1 },
+    { id: "e3", t: "중간 점검", d: "2027-01-12", s: "13:00", e: "14:00", scope: "team", k: "event", sync: 1 },
+    { id: "e4", t: "병원 예약", d: "2027-01-06", s: "09:30", e: "10:30", scope: "me", k: "event", sync: 1 },
+    { id: "e5", t: "자료 점검 1차", d: "2027-01-06", s: "15:00", e: "16:00", scope: "team", k: "event", sync: 1 },
+    { id: "e6", t: "자료 점검 2차", d: "2027-01-13", s: "15:00", e: "16:00", scope: "team", k: "event", sync: 0 },
+    { id: "e7", t: "발표 대본 초안 마감", d: "2027-01-08", all: 1, scope: "team", k: "todo", sync: 1 },
+    { id: "e8", t: "주간 회의", d: "2027-01-04", s: "16:00", e: "17:00", scope: "team", k: "meeting", sync: 1 },
+    { id: "e9", t: "배포 준비", d: "2027-01-19", s: "10:00", e: "11:00", scope: "team", k: "event", sync: 1 },
+    { id: "e10", t: "배포", d: "2027-01-20", all: 1, scope: "team", k: "event", sync: 1 },
+    { id: "e11", t: "디자인 확인", d: "2027-01-08", s: "17:00", e: "17:30", scope: "team", k: "event", sync: 1 },
+  ],
+  cands: [
+    { id: "n1", ch: "new", m: "기획 회의 · 12월 29일", f: { t: "자료 점검일", d: "2027-01-07", all: 1, scope: "team" }, by: "팀원 C", q: "자료는 목요일에 다 같이 점검하죠." },
+    { id: "n2", ch: "chg", ev: "e1", m: "기획 회의 · 12월 29일", f: { t: "발표 연습", d: "2027-01-08", s: "16:00", e: "17:00", scope: "team" }, by: "팀원 B", q: "발표 연습은 [[네 시]]로 미룹시다." },
+    { id: "n3", ch: "del", ev: "e3", m: "기획 회의 · 12월 29일", f: { t: "중간 점검", d: "2027-01-12", s: "13:00", e: "14:00", scope: "team" }, by: "팀원 D", q: "중간 점검은 안 해도 되겠네요." },
+  ],
+  res: [{ id: "r1", t: "검토 준비 회의", d: "2027-01-07", s: "11:00", e: "11:30" }],
+  past: [["plan", "기획 회의", "12월 29일 14:00"]],
+  mins: { plan: { t: "기획 회의 · 12월 29일", ok: false, del: "1월 5일", sum: "발표 순서와 배포 일정을 정했다. 배포일은 검토 기간을 고려해 1월 20일로 잡았다.", dec: "배포일은 1월 20일\n발표 자료는 PDF로 통일", todo: "발표 자료 초안 검토 · 담당자 미확정\n로그인 실패 안내 화면 추가 · 팀원 B" } },
+  mt: null,
+  goal: { t: "1월 20일까지 첫 버전 배포", x: "로그인, 팀 대화, 일정 확정까지 한 번에 써 볼 수 있게 만든다.", s: "2027-01-04", e: "2027-01-20", ms: [["핵심 화면 연결", 1], ["팀 내부 시연", 0], ["배포", 0]] },
+  todos: [
+    { id: "t1", t: "일정 API 연결", who: "B", due: "1월 9일", st: "wait", ev: ["커밋 3개 · feat/calendar-api", "PR #21 병합됨"] },
+    { id: "t2", t: "시연 영상 콘티", who: "C", due: "1월 8일", st: "wait", ev: ["결과 파일 · 시연_콘티.pdf"] },
+    { id: "t3", t: "발표 화면 디자인", who: "A", due: "1월 10일", st: "open", ev: [] },
+    { id: "t4", t: "발표 대본 초안", who: "A", due: "1월 8일", st: "open", ev: [] },
+    { id: "t5", t: "회원 흐름 정리", who: "A", due: "1월 3일", st: "done", ev: ["PR #18 병합됨"] },
+    { id: "t6", t: "배포 환경 점검", who: "D", due: "1월 2일", st: "done", ev: ["커밋 2개 · chore/deploy"] },
+  ],
+  split: null, splitDone: false,
+  docs: [["기획 회의 회의록", "회의록", "12월 29일", "최종 승인 전"], ["12월 넷째 주 대화 요약", "대화 요약", "12월 26일", ""], ["첫 회의 회의록", "회의록", "12월 20일", "승인됨"]],
+  gh: [["PR", "일정 API 연결", "팀원 B", "1월 3일", "병합됨"], ["커밋", "일정 저장 오류 수정", "팀원 B", "1월 3일", ""], ["커밋", "배포 설정 정리", "팀원 D", "1월 2일", ""], ["PR", "회원 흐름 정리", "팀원 A", "12월 30일", "병합됨"]],
+  files: [{ id: "f1", n: "시연_콘티.pdf", z: "2.4MB", by: "팀원 C", d: "1월 4일" }, { id: "f2", n: "발표_초안.pptx", z: "8.1MB", by: "팀원 A", d: "1월 2일" }, { id: "f3", n: "설문_결과.xlsx", z: "640KB", by: "팀원 D", d: "12월 30일" }],
+  lib: "docs", q: "", ghf: "전체", up: "", cal: { v: "month", f: "all", at: TODAY, sel: TODAY },
+  qa: [{ q: "지난 회의에서 배포일을 정했어?", a: { t: "1월 20일로 정했습니다.", why: "검토 기간이 일주일 필요합니다.", src: "기획 회의 · 팀원 B · 14:22", st: "ok" } }],
+  ntf: [["v1", "앱 공모전", "팀원 E 님이 워크스페이스에 초대했습니다.", ""], ["v2", "신청자 H", "연락처 추가를 요청했습니다.", ""]],
+  dms: { C: [["C", "콘티 파일 올렸어요. 확인 부탁드려요."], ["A", "네, 오늘 안에 볼게요."]] },
+  pf: { tab: "ws", role: "화면 설계와 제작", skills: "HTML, CSS, JavaScript", log: ["회원 흐름 정리 완료 · 1월 3일"], pub: false, merged: false }, wz: { n: 1, name: "", repo: "", inv: [] },
+};
+const isPM = () => S.role === "pm", pm = () => S.pmKey || (isPM() ? "A" : "B"), rw = () => S.st !== "done";
+const L = (a) => S.st === "empty" ? [] : a;
+const pend = () => L(S.cards).filter((c) => c.st === "pending" || c.st === "failed");
+const pad = (n) => String(n).padStart(2, "0"), D = (s) => new Date(s + "T00:00:00"), iso = (d) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const add = (s, n) => { const d = D(s); d.setDate(d.getDate() + n); return iso(d); };
+const WD = "일월화수목금토", md = (s) => s ? `${D(s).getMonth() + 1}월 ${D(s).getDate()}일 (${WD[D(s).getDay()]})` : "날짜 미정";
+const when = (f) => `${md(f.d)} ${f.all ? "종일" : f.s ? `${f.s}~${f.e}` : "시간 미정"}`;
+let uid = 100; const nid = (p) => p + ++uid;
+const fresh = new Set();
+
+/* ── 공통 ── */
+let toastT;
+function toast(t) { const e = $("#toast"); e.textContent = t; e.classList.add("on"); clearTimeout(toastT); toastT = setTimeout(() => e.classList.remove("on"), 3200); }
+const say = (t) => { $("#live").textContent = ""; setTimeout(() => $("#live").textContent = t, 30); };
+let back = null, backSel = "";
+const selOf = (e) => !e || e === document.body ? "" : e.id ? "#" + CSS.escape(e.id) : e.dataset?.a ? `[data-a="${e.dataset.a}"]${e.dataset.v != null ? `[data-v="${CSS.escape(e.dataset.v)}"]` : ""}` : e.getAttribute("href") ? `a[href="${e.getAttribute("href")}"]` : "";
+function modal(title, body, acts, o = {}) {
+  if (!$("#modal").innerHTML) { back = document.activeElement; backSel = selOf(back); }
+  const tag = o.submit ? "form" : "div";
+  $("#modal").innerHTML = `<div class="mwrap"><${tag} class="modal ${o.wide ? "wd" : ""}" role="dialog" aria-modal="true" aria-labelledby="mh" ${o.submit ? `data-a="${o.submit}" data-v="${esc(o.v ?? "")}" novalidate` : ""}><h2 id="mh" tabindex="-1">${title}</h2>${body}<div class="mact">${acts}</div></${tag}></div>`;
+  $("#root").inert = true; $("#demo").inert = true;
+  ($("#modal input:not([type=checkbox]):not([type=file]), #modal textarea, #modal select") || $("#mh")).focus();
+}
+function shut() {
+  if (!$("#modal").innerHTML) return;
+  $("#modal").innerHTML = ""; $("#root").inert = false; $("#demo").inert = false;
+  (back?.isConnected ? back : backSel && $(backSel) || $("#view h1"))?.focus();
+}
+const NO = `<button type="button" class="btn gh" data-a="shut">취소</button>`;
+const fail = (id, t) => { const i = $("#" + id), e = $("#" + id + "-e"); if (e) e.textContent = t; if (i) { i.setAttribute("aria-invalid", "true"); i.setAttribute("aria-describedby", id + "-e"); i.focus(); } return false; };
+const fld = (id, l, h, c = "") => `<label class="fld ${c}">${l}${h}<span class="err" id="${id}-e"></span></label>`;
+const inp = (id, l, v = "", o = "", c = "") => fld(id, l, `<input class="inp" id="${id}" value="${esc(v)}" ${o}>`, c);
+const opts = (a, v) => a.map(([k, t]) => `<option value="${k}" ${k === v ? "selected" : ""}>${t}</option>`).join("");
+const go = (h) => { if (location.hash === "#" + h) route(); else location.hash = h; };
+
+/* ── 틀 ── */
+const NAV = [["chat", "팀 대화", "Chat"], ["meetings", "회의", "Meetings"], ["calendar", "일정표", "Calendar"], ["goals", "목표", "Goals"], ["library", "자료실", "Library"], ["portfolio", "포트폴리오", "Portfolio"], ["settings", "설정", "Settings"]];
+const PARENT = { meeting: "meetings", wrap: "meetings", confirm: "meetings", minutes: "meetings", manage: "settings" };
+const OUT = ["login", "loginfail", "workspaces", "wsnew", "invite", "expired", "pending", "denied"];
+const acct = (n, s) => { const t = { ok: "연결됨", expired: "다시 연결 필요", none: "연결 안 됨" }[s]; return `<a class="acct" href="#settings" title="${n}: ${t}"><span class="dot ${s === "ok" ? "g" : s === "expired" ? "y" : ""}"></span>${n}<span class="sr">: ${t}</span></a>`; };
+function shell() {
+  const cur = PARENT[S.view] || S.view, n = pend().length;
+  return `<div class="app ${S.drw ? "drw-open" : ""} ${S.view === "chat" && rw() ? "vchat" : S.view === "meeting" ? "vmeet" : ""}">
+  <header class="side"><a class="brand" href="#workspaces" aria-label="Puzzle, 워크스페이스 선택으로">${logo(26)}<span>Puzzle</span></a>
+    <div class="wsx"><button class="wsb" data-a="wsm" aria-expanded="${S.wsm}"><span>${esc(S.ws)}</span>${ic("chev", "s")}</button>
+    ${S.wsm ? `<div class="wsm">${WS.map((w) => `<button data-a="ws" data-v="${w[1]}" aria-current="${w[1] === S.ws}">${logo(18, w[2])}${w[1]}</button>`).join("")}<div class="sep"></div>
+      ${isPM() && rw() ? `<button data-a="invite">${ic("users")}팀원 초대</button>` : ""}<button data-a="go" data-v="manage">${ic("edit")}워크스페이스 관리</button><button data-a="go" data-v="wsnew">${ic("plus")}새로 만들기</button></div>` : ""}</div>
+    <nav class="nav" aria-label="기본 메뉴">${NAV.map((x) => `<a href="#${x[0]}" ${cur === x[0] ? 'aria-current="page"' : ""}>${S.lang === "ko" ? x[1] : x[2]}</a>`).join("")}</nav>
+    <div class="rt">${acct("Google", S.google)}${acct("GitHub", S.github)}
+      <button class="btn ln sm ctb" data-a="drw" data-v="ct" aria-expanded="${S.drw === "ct"}" aria-label="연락처, 새 알림 ${S.ntf.length}개">${ic("users", "s")}<span>연락처</span>${S.ntf.length ? `<span class="badge">${S.ntf.length}</span>` : ""}</button>
+      <a class="me" href="#portfolio" aria-label="내 정보, 팀원 A">${av("A", "s")}<span>팀원 A</span></a></div>
+  </header>
+  <main class="main"><div id="view" style="flex:1;min-height:0;display:flex;flex-direction:column">
+    ${S.st === "done" ? `<div style="padding:12px 28px 0"><div class="note">${ic("lock", "s")}<span class="t">완료된 워크스페이스입니다. 보기만 할 수 있습니다.</span>${isPM() ? `<button class="btn ln sm" data-a="reopen">워크스페이스 재개</button>` : ""}</div></div>` : ""}
+    ${S.st === "err" ? vErr() : (V[S.view] || V.chat)()}</div></main>
+  ${S.pop && S.drw !== "ai" && S.view === "chat" ? pop() : ""}
+  <section class="drw ${S.drw === "ct" ? "ct" : ""}" id="drw" role="dialog" aria-labelledby="dh" ${S.drw ? "" : "inert"}>${S.drw === "ct" ? dContacts() : dAI()}</section>
+  <button class="fab" data-a="drw" data-v="ai" aria-expanded="${S.drw === "ai"}" aria-label="${S.drw === "ai" ? "AI 창 닫기" : `AI 창 열기, 승인 대기 ${n}개`}">${S.drw === "ai" ? ic("x") : logo(26)}${n && S.drw !== "ai" ? `<span class="badge">${n}</span>` : ""}</button></div>`;
+}
+const head = (t, s, act = "") => `<header class="vh"><div class="tt"><h1 tabindex="-1">${t}</h1>${s ? `<p class="s">${s}</p>` : ""}</div><div class="act">${act}</div></header>`;
+const empty = (t, d, b = "") => `<div class="empty"><h3>${t}</h3><p>${d}</p>${b ? `<div class="acts">${b}</div>` : ""}</div>`;
+const vErr = () => { const n = NAV.find((x) => x[0] === (PARENT[S.view] || S.view)); return head(n[1], "") + `<div class="body">${empty("서버에 문제가 생겼습니다.", "잠시 뒤 다시 시도해 주세요. 작성한 내용은 지워지지 않습니다.", `<button class="btn" data-a="st" data-v="ok">다시 시도</button>`)}</div>`; };
+
+/* ── 승인 카드 ── */
+const PILL = { draft: ["", "초안"], pending: ["wt", "승인 대기"], approved: ["co", "승인됨 · 실행 중"], executed: ["ok", "실행 완료"], failed: ["no", "실행 실패"] };
+const isEv = (c) => ["event", "update", "pick"].includes(c.type);
+function blocked(c) {
+  if (c.need && S[c.need] !== "ok") return "GitHub 계정을 다시 연결하면 승인할 수 있습니다.";
+  if (c.type === "todo" && !c.f.who) return "담당자를 고르면 승인할 수 있습니다.";
+  if (c.type === "pick" && !c.ev) return "바꿀 일정을 고르면 승인할 수 있습니다.";
+  if (isEv(c) && (!c.f.d || !c.f.all && !c.f.s)) return "날짜와 시간을 입력하면 승인할 수 있습니다.";
+  return "";
+}
+function card(c, x) {
+  const id = x + c.id, b = blocked(c), old = c.ev && S.evs.find((e) => e.id === c.ev), f = c.f;
+  const names = Object.entries(P);
+  let h = `<article class="ac ${fresh.has(c.id) ? "fresh" : ""}" aria-label="${c.kind} 카드, ${PILL[c.st][1]}"><div class="hd">${ic(isEv(c) ? "cal" : c.type === "issue" ? "code" : c.type === "doc" ? "doc" : c.type === "todo" ? "check" : "checkc", "s")}${c.kind}<span class="sp"></span>${c.type === "todo" && !f.who ? `<span class="pill wt">담당자 미확정</span>` : ""}<span class="pill ${PILL[c.st][0]}">${c.st === "approved" ? `<span class="spin" style="width:11px;height:11px"></span>` : ""}${PILL[c.st][1]}</span></div>`;
+  if (S.edit === id) return h + `<form data-a="csave" data-v="${id}" data-id="${c.id}" novalidate style="margin-top:12px"><div class="fg">${inp(id + "t", c.type === "decision" ? "결정 내용" : c.type === "todo" ? "할 일" : "제목", f.t, 'maxlength="100"', "w")}
+    ${isEv(c) || c.type === "todo" ? inp(id + "d", c.type === "todo" ? "마감일" : "날짜", f.d, 'type="date"') : ""}${isEv(c) ? inp(id + "s", "시작", f.s, 'type="time"') + inp(id + "e", "종료", f.e, 'type="time"') + fld(id + "o", "구분", `<select class="inp" id="${id}o">${opts([["team", "팀 일정"], ["me", "개인 일정"]], f.scope)}</select>`) : ""}
+    ${c.type === "todo" ? fld(id + "w", "담당자", `<select class="inp" id="${id}w"><option value="">미확정</option>${opts(names, f.who)}</select>`) : ""}${f.x != null ? fld(id + "x", "내용", `<textarea class="inp" id="${id}x">${esc(f.x)}</textarea>`, "w") : ""}</div>
+    <div class="acts"><button class="btn sm">고친 내용 저장</button><button type="button" class="btn gh sm" data-a="cedit" data-v="">취소</button></div></form></article>`;
+  h += `<h3>${esc(f.t)}</h3>`;
+  if (c.type === "event") h += `<p class="wh">${when(f)} · ${f.scope === "me" ? "개인 일정" : "팀 일정"}</p>`;
+  if (c.type === "update" && old) h += `<p class="diff"><del><span class="sr">변경 전 </span>${when(old)}</del>${ic("r", "s")}<ins><span class="sr">변경 후 </span>${when(f)}</ins></p>`;
+  if (c.type === "pick") h += `<fieldset style="border:0;padding:0;margin:8px 0 0"><legend class="wh" style="padding:0">${f.s}~${f.e}로 바꿀 일정을 고르세요.</legend>${c.sim.map((i) => S.evs.find((e) => e.id === i)).filter(Boolean).map((e) => `<label class="ck"><input type="radio" name="${id}p" data-c="pick" data-v="${c.id}" value="${e.id}" ${c.ev === e.id ? "checked" : ""}>${esc(e.t)} · ${when(e)}</label>`).join("")}</fieldset>`;
+  if (c.type === "todo") h += `<p class="wh">마감 ${md(f.d)}</p>${c.st === "pending" && rw() ? `<label class="fld" style="margin-top:8px;max-width:220px">담당자<select class="inp" id="${id}who" data-c="who" data-v="${c.id}"><option value="">미확정</option>${opts(names, f.who)}</select></label>` : f.who ? `<p class="wh">담당자 ${P[f.who]}</p>` : ""}`;
+  if (f.x) h += `<p class="wh">${esc(f.x)}</p>`;
+  h += `<dl><dt>원문</dt><dd>${esc(c.by)} · “${esc(c.q)}”</dd>${x === "a" ? `<dt>이유</dt><dd>${esc(c.why)}</dd>` : ""}<dt>승인하면</dt><dd>${c.to} (${c.acc})</dd></dl>`;
+  if (c.st === "failed") h += `<p class="err" style="margin-top:8px">${c.err}</p>`;
+  if (c.st === "executed") h += `<div class="acts"><a class="btn tx" href="#${isEv(c) ? "calendar" : c.type === "todo" ? "goals" : "library"}">${isEv(c) ? "일정표에서 보기" : c.type === "todo" ? "할 일 보기" : "자료실에서 보기"}</a></div>`;
+  if (rw() && c.st === "failed") h += `<div class="acts"><button class="btn sm" data-a="cretry" data-v="${c.id}">다시 시도</button></div>`;
+  if (rw() && c.st === "pending") h += `${b ? `<p class="wh" id="${id}b" style="margin-top:10px">${b}</p>` : ""}<div class="acts">${c.need && S[c.need] !== "ok" ? `<button class="btn sm" data-a="go" data-v="settings">계정 연결하기</button>` : `<button class="btn sm" data-a="cok" data-v="${c.id}" ${b ? `disabled aria-describedby="${id}b"` : ""}>승인하고 저장</button>`}<button class="btn ln sm" data-a="cedit" data-v="${id}">수정</button><button class="btn ln sm" data-a="cno" data-v="${c.id}">반려</button>${c.type === "update" ? `<button class="btn tx" data-a="cnew" data-v="${c.id}">새 일정으로 등록</button>` : ""}${c.g.startsWith("팀 대화") ? `<button class="btn tx" data-a="cchat" data-v="${c.id}">잡담으로 정정</button>` : ""}</div>`;
+  return h + `</article>`;
+}
+function pop() {
+  const c = S.cards.find((k) => k.id === S.pop); if (!c || c.st !== "pending") return "";
+  const n = pend().length - 1;
+  return `<aside class="pop" aria-label="카드 알림"><div class="hd">${c.kind}<span class="pill wt">승인 대기</span><button class="ib s" data-a="popx" aria-label="알림 닫기">${ic("x", "s")}</button></div><p><b>${esc(c.f.t)}</b></p><p class="mut" style="font-size:14px">${isEv(c) ? when(c.f) : ""}</p><div class="acts"><button class="btn sm" data-a="popgo">카드 확인</button>${n ? `<span style="font-size:13px">${n}개 더 있음</span>` : ""}</div></aside>`;
+}
+
+/* ── AI 답변 ── */
+const BD = { ok: ["ok", "확정됨"], wait: ["wt", "미승인"], talk: ["", "논의 중"] };
+const answer = (a, share) => a.load ? `<p><span class="spin"></span> 기록을 찾고 있습니다…</p>` : `<p>${esc(a.t)} ${a.st ? `<span class="pill ${BD[a.st][0]}">${BD[a.st][1]}</span>` : ""}</p>${a.why ? `<p style="color:var(--ink2)">이유: ${esc(a.why)}</p>` : ""}${a.src ? `<div class="src"><span>출처: ${esc(a.src)}</span><button class="btn tx" data-a="src">원문 보기</button></div>` : ""}${a.priv ? `<div class="acts"><button class="btn ln sm" data-a="ask">AI 창 열기</button></div>` : ""}${a.err ? `<div class="acts"><button class="btn ln sm" data-a="st" data-v="ok">다시 시도</button></div>` : ""}${share && a.src && S.mt ? `<button class="btn ln sm" data-a="share" style="margin-top:8px">회의방에 공유</button>` : ""}`;
+function reply(q, pub) {
+  if (S.st === "ai") return { t: "지금은 AI를 쓸 수 없습니다. 대화는 계속할 수 있습니다.", err: 1 };
+  if (pub && /개인|내 (일정|할)/.test(q)) return { t: "개인 일정은 AI 창에서 물어봐 주세요.", priv: 1 };
+  if (/배포/.test(q)) return { t: "1월 20일로 정했습니다.", why: "검토 기간이 일주일 필요합니다.", src: "기획 회의 · 팀원 B · 14:22", st: "ok" };
+  if (!pub && /할 일/.test(q)) return { t: "남은 할 일은 " + S.todos.filter((t) => t.who === "A" && t.st === "open").map((t) => `${t.t}(${t.due})`).join(", ") + "입니다.", src: "목표 · 할 일 목록", st: "ok" };
+  if (!pub && /개인|내 일정/.test(q)) return { t: "1월 6일 (수) 09:30에 병원 예약이 있습니다.", src: "내 일정표", st: "ok" };
+  if (/회의/.test(q)) { const e = S.evs.find((v) => v.id === "e2"); return { t: `다음 주간 회의는 ${when(e)}입니다.`, src: "일정표", st: "ok" }; }
+  if (/발표/.test(q)) return { t: "발표 자료를 PDF로 통일하자는 의견이 있습니다.", src: "기획 회의 · 팀원 C · 14:31", st: S.cards.find((c) => c.id === "k5")?.st === "executed" ? "ok" : "wait" };
+  return { t: "확인할 수 있는 기록이 없습니다." };
+}
+function dAI() {
+  const g = {}; pend().slice().sort((a, b) => (b.st === "failed") - (a.st === "failed")).forEach((c) => (g[c.g] ||= []).push(c));
+  S.cards.filter((c) => c.st === "approved" || c.recent).forEach((c) => (g[c.g] ||= []).push(c));
+  return `<header class="drh">${logo(20)}<h2 id="dh" tabindex="-1">Puzzle AI</h2><button class="ib" data-a="drw" data-v="" aria-label="AI 창 닫기">${ic("x")}</button></header>
+  <div class="tabs" role="tablist"><button role="tab" data-a="aitab" data-v="cards" aria-selected="${S.aiTab === "cards"}">승인 대기 ${pend().length}</button><button role="tab" data-a="aitab" data-v="ask" aria-selected="${S.aiTab === "ask"}">AI에게 물어보기</button></div>
+  <div class="drb" id="drb" data-keep>${S.aiTab === "cards" ? Object.keys(g).length ? Object.entries(g).map(([k, a]) => `<h3 class="grp">${k} <span class="mut">${a.length}</span></h3>${a.map((c) => card(c, "a")).join("")}`).join("") : empty("승인할 카드가 없습니다.", "대화와 회의에서 일정, 할 일, 결정을 찾으면 여기에 모입니다.")
+    : S.qa.length ? S.qa.map((x) => `<div class="qa"><p class="q"><span class="sr">나: </span>${esc(x.q)}</p><div class="an">${answer(x.a, 1)}</div></div>`).join("") : ""}</div>
+  ${S.aiTab === "ask" ? `<div class="drf"><p class="mut" style="margin:0 0 8px;font-size:13px">답변은 나에게만 보입니다.</p><div class="row" style="margin-bottom:8px"><button class="chip" data-a="qk" data-v="내 할 일 알려줘">내 할 일</button><button class="chip" data-a="qk" data-v="다음 회의 언제야?">다음 회의</button></div><form class="cbar" data-a="asks"><label class="sr" for="askq">질문</label><input class="inp" id="askq" placeholder="기록에서 찾을 내용을 물어보세요" autocomplete="off" maxlength="500"><button class="send" aria-label="질문 보내기">${ic("send")}</button></form></div>` : ""}`;
+}
+function dContacts() {
+  const T = S.ctTab, ppl = ["B", "C", "D", "E"];
+  return `<header class="drh"><h2 id="dh" tabindex="-1">연락처</h2><button class="ib" data-a="drw" data-v="" aria-label="연락처 닫기">${ic("x")}</button></header>
+  <div class="tabs" role="tablist">${[["list", "연락처"], ["dm", "1:1 메시지"], ["ntf", "받은 알림 " + S.ntf.length]].map((t) => `<button role="tab" data-a="cttab" data-v="${t[0]}" aria-selected="${T === t[0]}">${t[1]}</button>`).join("")}</div>
+  <div class="drb" id="drb" data-keep>${T === "list" ? `<button class="btn ln sm" data-a="addc" style="margin-bottom:8px">${ic("plus", "s")}연락처 추가</button>${ppl.map((k) => `<div class="li">${av(k)}<span class="t2"><b>${P[k]}</b><span>같은 워크스페이스</span></span><button class="btn ln sm" data-a="dm" data-v="${k}" aria-label="${P[k]}에게 메시지 보내기">메시지</button></div>`).join("")}`
+    : T === "dm" ? S.dm ? `<button class="btn tx" data-a="dm" data-v="">${ic("l", "s")}대화 목록</button><h3 style="margin:4px 0 12px;font-size:16px">${P[S.dm]}</h3>${(S.dms[S.dm] || []).map((m) => `<div class="msg" style="margin-bottom:12px">${av(m[0], "s")}<div><b style="font-size:14px">${P[m[0]]}</b><p>${esc(m[1])}</p></div></div>`).join("") || `<p class="mut">첫 메시지를 보내 보세요.</p>`}` : ppl.map((k) => `<button class="wsrow" data-a="dm" data-v="${k}">${av(k)}<span class="t2"><b>${P[k]}</b><span>${esc((S.dms[k] || []).at(-1)?.[1] || "아직 나눈 대화가 없습니다.")}</span></span></button>`).join("")
+    : S.ntf.length ? S.ntf.map((n) => `<div class="li"><span class="t2"><b>${n[1]}</b><span>${n[2]}</span></span><button class="btn sm" data-a="nok" data-v="${n[0]}">수락</button><button class="btn ln sm" data-a="nno" data-v="${n[0]}">거절</button></div>`).join("") : empty("새 알림이 없습니다.", "초대와 연락처 요청이 오면 여기에 표시됩니다.")}</div>
+  ${T === "dm" && S.dm ? `<form class="cbar drf" data-a="dms"><label class="sr" for="dmq">메시지</label><input class="inp" id="dmq" placeholder="메시지 입력…" autocomplete="off" maxlength="2000"><button class="send" aria-label="메시지 보내기">${ic("send")}</button></form>` : ""}`;
+}
+
+/* ── 달력 ── */
+const EI = { event: "cal", meeting: "mic", todo: "check" }, EN = { event: "일정", meeting: "회의", todo: "할 일" };
+const synced = (e) => e.sync && S.google === "ok";
+const evOn = (d) => L(S.evs).filter((e) => e.d === d && (S.cal.f === "all" || e.scope === S.cal.f)).sort((a, b) => (a.all ? "" : a.s).localeCompare(b.all ? "" : b.s));
+const evb = (e, st = "", full) => `<button class="ev ${e.scope === "me" ? "me" : e.k}" ${st} data-a="ev" data-v="${e.id}" aria-label="${EN[e.k]}, ${esc(e.t)}, ${when(e)}, ${synced(e) ? "Google Calendar에 등록됨" : "동기화 대기"}">${ic(EI[e.k])}<span>${e.all || !full && !e.s ? "" : e.s + " "}${esc(e.t)}</span>${synced(e) ? ic("sync", "sy") : ic("wait", "sy w")}</button>`;
+function month(at, cell, sm) {
+  const f = at.slice(0, 7) + "-01", st = add(f, -D(f).getDay()), last = new Date(D(f).getFullYear(), D(f).getMonth() + 1, 0).getDate();
+  const n = Math.ceil((D(f).getDay() + last) / 7) * 7;
+  return `<div class="cal ${sm ? "sm" : ""}"><div class="cw h">${[...WD].map((w) => `<span>${w}</span>`).join("")}</div><div class="cw">${Array.from({ length: n }, (_, i) => { const d = add(st, i); return `<div class="cd ${d.slice(0, 7) !== at.slice(0, 7) ? "out" : ""} ${d === TODAY ? "td" : ""}">${cell(d)}</div>`; }).join("")}</div></div>`;
+}
+function grid(days) {
+  const H = 8, N = 11;
+  return `<div class="cal"><div class="tg" id="tg" data-keep style="--n:${days.length}"><div class="hh"></div>${days.map((d) => `<div class="hh ${d === TODAY ? "td" : ""}">${D(d).getDate()} ${WD[D(d).getDay()]}</div>`).join("")}
+  <div style="font-size:12px;text-align:right;padding:6px 8px 0 0;color:var(--ink2)">종일</div>${days.map((d) => `<div class="ad">${evOn(d).filter((e) => e.all).map((e) => evb(e)).join("")}</div>`).join("")}
+  <div>${Array.from({ length: N }, (_, i) => `<div class="hr">${H + i}시</div>`).join("")}</div>${days.map((d) => { const a = evOn(d).filter((e) => !e.all); return `<div class="dc" style="height:${N * 44}px">${a.map((e) => { const m = (t) => (+t.slice(0, 2) - H) * 44 + +t.slice(3) / 60 * 44, o = a.filter((k) => k.s < e.e && k.e > e.s), i = o.indexOf(e); return evb(e, `style="top:${m(e.s)}px;height:${Math.max(24, m(e.e) - m(e.s) - 2)}px;left:calc(${i / o.length * 100}% + 3px);width:calc(${100 / o.length}% - 6px)"`, 1); }).join("")}</div>`; }).join("")}</div></div>`;
+}
+const calTitle = () => { const c = S.cal, d = D(c.at); if (c.v === "month") return `${d.getFullYear()}년 ${d.getMonth() + 1}월`; if (c.v === "day") return md(c.at); const s = add(c.at, -d.getDay()); return `${md(s)} ~ ${md(add(s, 6))}`; };
+
+/* ── 회의 자막 ── */
+const CAPS = [["B", "그럼 주간 회의 시작할게요."], ["A", "지난주에 정한 일부터 볼까요?"], ["C", "The API part is almost done.", "API 쪽은 거의 끝났습니다."], ["D", "리허설은 1월 14일 오후 3시에 해요."], ["B", "좋습니다. 장소는 온라인으로 하죠."], ["A", "배포 준비는 오후 1시로 옮기는 게 좋겠어요."], ["C", "발표 순서는 B, C, A로 할까요?"], ["D", "아니면 A, B, C 순서가 자연스러워요."], ["B", "네, A, B, C로 확정합시다."]];
+const LIVE = [
+  { at: 4, id: "m1", ch: "new", m: "주간 회의 · 1월 4일", f: { t: "리허설", d: "2027-01-14", s: "15:00", e: "16:00", scope: "team" }, by: "팀원 D", q: "리허설은 1월 14일 오후 3시에 해요." },
+  { at: 6, id: "m2", ch: "chg", ev: "e9", m: "주간 회의 · 1월 4일", f: { t: "배포 준비", d: "2027-01-19", s: "13:00", e: "14:00", scope: "team" }, by: "팀원 A", q: "배포 준비는 오후 1시로 옮기는 게 좋겠어요." }];
+const CH = { new: ["g", "신규"], chg: ["y", "수정"], del: ["", "취소"], old: ["", "기존"] };
+const kd = (c) => `<span class="kd"><span class="dot ${CH[c][0]}" ${c === "del" ? 'style="background:var(--red)"' : ""}></span>${CH[c][1]}</span>`;
+const hms = (n) => `${pad(n / 3600 | 0)}:${pad((n / 60 | 0) % 60)}:${pad(n % 60)}`;
+function cand(c, act) {
+  const old = c.ev && S.evs.find((e) => e.id === c.ev), q = esc(c.q).replace(/\[\[(.+?)\]\]/, "<mark>$1</mark>");
+  return `<div class="cnd ${fresh.has(c.id) ? "fresh" : ""}">${kd(c.ch)}<h3>${esc(c.f.t)}</h3>${c.ch === "chg" && old ? `<p class="diff"><del>${when(old)}</del>${ic("r", "s")}<ins>${when(c.f)}</ins></p>` : `<p>${when(c.f)}</p>`}${act ? `<p style="color:var(--ink2)">${c.by} · “${q}”</p>${/\[\[/.test(c.q) ? `<p style="font-size:13px"><mark>노란 부분</mark>은 음성이 또렷하지 않았던 부분입니다.</p>` : ""}${rw() ? `<div class="acts"><button class="btn sm" data-a="nyes" data-v="${c.id}">${c.ch === "del" ? "일정 취소 확정" : "확정"}</button><button class="btn ln sm" data-a="nedit" data-v="${c.id}">수정</button><button class="btn gh sm" data-a="ndel" data-v="${c.id}">삭제</button></div>` : ""}` : ""}</div>`;
+}
+
+/* ── 화면 ── */
+const outTop = (who = 1) => `<header class="obtop"><a class="brand" href="#workspaces">${logo(26)}Puzzle</a><span class="sp"></span>${who ? `<span class="row">${av("A", "s")}팀원 A</span><a class="btn gh sm" href="#login">로그아웃</a>` : ""}</header>`;
+const center = (t, d, b, who) => outTop(who) + `<div class="ob"><div class="cen"><section class="panel">${logo(40)}<h1 tabindex="-1">${t}</h1><p class="sub">${d}</p>${b}</section></div></div>`;
+const V = {
+  login() {
+    const T = [[0, 0, [0, 1, -1, 0], "채팅", "chat", "#DCEBE4", "#1B2A24"], [0, 1, [0, -1, 1, -1], "회의", "mic", "#1F5C4A", "#fff"], [0, 2, [0, 0, -1, 1], "문서", "doc", "#F4EAD3", "#1B2A24"], [1, 0, [1, -1, 0, 0], "일정", "cal", "#B9852B", "#1B2A24"], [1, 1, [-1, 1, 0, 1], "이슈", "code", "#E1EEE6", "#1B2A24"], [1, 2, [1, 0, 0, -1], "승인", "check", "#1B2A24", "#fff"]];
+    return `<div class="land"><header class="lhd"><span class="brand">${logo(30)}Puzzle</span></header><section class="hero"><div class="copy"><h1 tabindex="-1">흩어진 팀의 일을<br>한 판으로 맞춥니다</h1><p class="lead">대화와 회의에서 나온 일정, 할 일, 결정을 AI가 찾아 줍니다. 팀이 승인한 것만 저장합니다.</p><div class="row" style="gap:12px 16px"><a class="cta" href="#workspaces">${ic("login")}Google 계정으로 계속하기</a><span style="font-size:14px;color:var(--ink2)">처음이면 같은 버튼으로 가입됩니다</span></div><p class="note2" style="color:var(--ink2)">${ic("lock", "s")}<span>로그인할 때는 이름, 이메일, 프로필 사진만 받습니다. 캘린더와 문서 권한은 설정에서 따로 연결합니다.</span></p></div>
+    <div class="stage" aria-hidden="true"><div class="boardw"><div class="board dn"><div class="tray"></div>${T.map((p) => `<div class="pc" style="left:${((p[1] * 100 - 20) / 3).toFixed(2)}%;top:${((p[0] * 100 - 20) / 2).toFixed(2)}%;--d:0s"><svg viewBox="0 0 140 140"><path d="${piece(p[2])}" fill="${p[5]}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg><span class="lb" style="color:${p[6]}">${ic(p[4])}${p[3]}</span></div>`).join("")}</div></div></div></section></div>`;
+  },
+  loginfail: () => center("로그인하지 못했습니다", "Google 로그인이 취소되었거나 연결이 끊겼습니다. 다시 시도해 주세요.", `<a class="btn" href="#workspaces">다시 로그인</a>`, 0),
+  workspaces: () => outTop() + `<div class="ob"><div class="obin"><h1 tabindex="-1">워크스페이스 선택</h1><p style="color:var(--ink2)">들어갈 팀을 고르거나 새로 만드세요.</p><div class="obg"><section class="panel"><h2>참여 중</h2>${WS.map((w, i) => `<button class="wsrow" data-a="ws" data-v="${w[1]}">${logo(38, w[2])}<span class="t2"><b>${esc(w[1])}</b><span>${w[3]}명${i === 0 ? ` · ${isPM() ? "내가 PM" : "멤버"}` : " · 멤버"}</span></span><span class="go">들어가기 ${ic("r", "s")}</span></button>`).join("")}<div class="acts"><a class="btn ln" href="#wsnew">${ic("plus", "s")}새 워크스페이스 만들기</a></div></section>
+    <section class="panel"><h2>완료한 워크스페이스</h2><p class="sub">대화와 자료를 볼 수만 있습니다.</p><button class="wsrow" data-a="wsdone">${logo(38, "#68756F")}<span class="t2"><b>지난 학기 프로젝트</b><span>4명 · 12월 18일 완료</span></span><span class="go">보기 ${ic("r", "s")}</span></button><p class="sub" style="margin:18px 0 0">초대 링크를 받았다면 그 링크를 열어 가입을 요청하세요.</p></section></div></div></div>`,
+  wsnew() {
+    const w = S.wz, st = ["이름", "초대할 사람", "확인"];
+    return outTop() + `<div class="ob"><div class="obin" style="max-width:620px"><h1 tabindex="-1">새 워크스페이스</h1><ol class="wiz" style="margin-top:16px">${st.map((t, i) => `<li ${w.n === i + 1 ? 'aria-current="step"' : ""}>${i + 1}. ${t}</li>`).join("")}</ol><form class="panel" data-a="wznext" novalidate>
+    ${w.n === 1 ? `<div class="stack" style="gap:8px">${inp("wzn", "워크스페이스 이름", w.name, 'maxlength="50" placeholder="예: 캡스톤 프로젝트" autocomplete="off"')}${inp("wzr", "GitHub 저장소 주소 (선택)", w.repo, 'type="url" placeholder="https://github.com/팀/저장소"')}</div>`
+      : w.n === 2 ? `<h2>초대할 사람</h2><p class="sub">연락처에 있는 사람만 고를 수 있습니다. 지금 고르지 않아도 됩니다.</p>${["B", "C", "D", "E"].map((k) => `<label class="ck" style="min-height:48px"><input type="checkbox" name="inv" value="${k}" ${w.inv.includes(k) ? "checked" : ""}>${av(k, "s")}${P[k]}</label>`).join("")}`
+        : `<h2>${esc(w.name)}</h2><p class="sub">${w.repo ? esc(w.repo) : "저장소는 나중에 연결할 수 있습니다."}</p><p>${w.inv.length ? w.inv.map((k) => P[k]).join(", ") + " 님에게 초대를 보냅니다. 수락한 사람을 PM이 승인하면 들어올 수 있습니다." : "초대할 사람을 고르지 않았습니다. 만든 뒤에 초대할 수 있습니다."}</p>`}
+    <div class="mact">${w.n > 1 ? `<button type="button" class="btn gh" data-a="wzback">이전</button>` : `<a class="btn gh" href="#workspaces">취소</a>`}<button class="btn">${w.n === 3 ? "워크스페이스 만들기" : "다음"}</button></div></form></div></div>`;
+  },
+  invite: () => center("‘캡스톤 프로젝트’에 초대받았습니다", "가입을 요청하면 PM이 확인합니다. 승인된 뒤에 대화와 자료를 볼 수 있습니다.", `<button class="btn" data-a="go" data-v="pending">가입 요청</button>`),
+  expired: () => center("초대 링크가 만료되었습니다", "PM에게 새 링크를 요청할 수 있습니다. 승인되면 24시간 동안 쓸 수 있는 링크를 받습니다.", `<button class="btn" data-a="newlink">새 링크 요청</button>`),
+  pending: () => center("PM의 승인을 기다리고 있습니다", "가입을 요청했습니다. PM이 승인하면 들어갈 수 있습니다.", `<a class="btn ln" href="#workspaces">워크스페이스 선택으로</a>`),
+  denied: () => center("이 워크스페이스에 들어갈 수 없습니다", "멤버만 볼 수 있습니다. PM에게 초대를 요청해 주세요.", `<a class="btn" href="#workspaces">워크스페이스 선택으로</a>`),
+
+  chat() {
+    const M = L(S.msgs); let p = "";
+    return head("팀 대화", "", rw() ? `<button class="btn ln" data-a="dmopen">1:1 메시지</button><button class="btn" data-a="mstart">${ic("mic", "s")}회의 시작</button>` : "") + `<div class="cgrid"><section class="ccol" aria-label="팀 대화">
+    ${S.st === "off" ? `<div class="note w" style="border-radius:0">${ic("al", "s")}<span class="t">연결이 끊겼습니다. 다시 연결하고 있습니다. 지금 보낸 메시지는 전송되지 않습니다.</span><button class="btn ln sm" data-a="recon">지금 다시 연결</button></div>` : S.st === "ai" ? `<div class="note w" style="border-radius:0">${ic("al", "s")}<span class="t">지금은 AI를 쓸 수 없습니다. 대화는 계속할 수 있습니다.</span><button class="btn ln sm" data-a="st" data-v="ok">다시 시도</button></div>` : ""}
+    <div class="msgs" id="msgs" data-keep data-end tabindex="0" aria-label="대화 내용">${M.length ? `<div class="day">2027년 1월 4일 월요일</div>` + M.map((m) => {
+      if (m.div) { p = ""; return `<div class="day">${m.div}</div>`; }
+      const cont = p === m.by && !m.ans; p = m.by; const c = m.card && S.cards.find((k) => k.id === m.card);
+      return `<div class="msg ${cont ? "cont" : ""} ${fresh.has(m.id) ? "fresh" : ""}">${av(m.by)}<div style="flex:1">${cont ? "" : `<b style="font-size:14px">${m.by === "Z" ? "Puzzle AI" : P[m.by]}</b><time>${m.at}</time>`}${m.ans ? `<div style="margin-top:3px">${answer(m.ans)}</div>` : `<p>${esc(m.t).replace(/^@puzzle/i, '<b style="color:var(--co)">@puzzle</b>')} ${m.an ? `<span class="pill"><span class="spin" style="width:11px;height:11px"></span>분석 중</span>` : ""}</p>`}${m.file ? `<div class="src">${ic("clip", "s")}${esc(m.file)}</div>` : ""}${m.bad ? `<div class="src" style="color:var(--redT)">보내지 못했습니다. <button class="btn tx" data-a="resend" data-v="${m.id}">다시 보내기</button></div>` : ""}</div></div>${c && !["gone"].includes(c.st) ? `<div class="inmsg">${card(c, "c")}</div>` : ""}`;
+    }).join("") : empty("아직 대화가 없습니다.", "첫 메시지를 보내 보세요. 일정이나 할 일이 나오면 Puzzle AI가 카드로 정리합니다.")}</div>
+    ${rw() ? `<form class="cmp" data-a="send"><p class="aist"><span class="dot ${S.st === "ai" ? "y" : "g"}"></span>${S.st === "ai" ? "AI 사용 불가" : S.msgs.some((m) => m.an || m.ans?.load) ? "AI가 확인하는 중" : "AI 대기 중"}</p><div class="cbar"><div class="sel" id="men" hidden><button type="button" data-a="mention">@puzzle<small>팀 기록에서 답을 찾아 모두에게 보여 줍니다</small></button></div><label class="ib" title="파일 첨부"><input type="file" class="sr" data-c="attach" aria-label="파일 첨부">${ic("clip")}</label><label class="sr" for="chatq">메시지</label><input class="inp" id="chatq" maxlength="2000" autocomplete="off" placeholder="메시지 입력…  AI에게 물을 때는 @puzzle"><button class="send" id="sendb" aria-label="보내기" disabled>${ic("send")}</button></div></form>` : ""}</section></div>`;
+  },
+
+  meetings: () => head("회의", "", rw() && !S.mt ? `<button class="btn" data-a="mstart">${ic("mic", "s")}회의 시작</button>` : "") + `<div class="body" id="body" data-keep>${S.mt ? `<div class="note gap"><span class="dot g"></span><span class="t"><b>주간 회의</b>가 진행 중입니다. 3/5명 참가</span><a class="btn sm" href="#meeting">회의로 돌아가기</a></div>` : ""}<div class="two"><div class="stack">
+    ${rw() ? `<section class="panel"><h2>회의 예약</h2><form data-a="reserve" novalidate><div class="fg">${inp("rn", "회의 이름", "", 'maxlength="50" autocomplete="off"', "w")}${inp("rd", "날짜", "2027-01-08", `type="date" min="${TODAY}"`)}${inp("rs", "시작", "14:00", 'type="time"')}${inp("re", "종료", "15:00", 'type="time"')}<fieldset class="w" style="border:0;padding:0;margin:0"><legend style="font-size:14px;font-weight:500">참여할 사람</legend><div class="row" style="gap:4px 18px">${Object.entries(P).map(([k, n]) => `<label class="ck"><input type="checkbox" id="rp${k}" checked>${n}</label>`).join("")}</div></fieldset></div><div class="acts"><button class="btn">예약하기</button></div></form></section>` : ""}
+    <section class="panel"><h2>지난 회의</h2>${L(S.past).map((m) => { const n = S.cands.filter((c) => c.m.startsWith(m[1])).length, r = S.mins[m[0]]; return `<div class="li"><span class="t2"><b>${m[1]}</b><span>${m[2]} · ${r.ok ? "회의록 승인됨" : "회의록 최종 승인 전"}</span></span><a class="btn ln sm" href="#minutes/${m[0]}">회의록 확인</a>${n ? `<a class="btn ln sm" href="#confirm">일정 확정 ${n}건</a>` : ""}</div>`; }).join("") || empty("지난 회의가 없습니다.", "회의가 끝나면 회의록과 확정할 일정이 여기에 모입니다.")}</section></div>
+    <section class="panel"><h2>예약된 회의</h2>${L(S.res).slice().sort((a, b) => (a.d + a.s).localeCompare(b.d + b.s)).map((r) => `<div class="li"><span class="t2"><b>${esc(r.t)}</b><span>${when(r)}</span></span>${rw() ? `<button class="btn gh sm" data-a="rdel" data-v="${r.id}" aria-label="${esc(r.t)} 예약 취소">예약 취소</button>` : ""}</div>`).join("") || empty("예약된 회의가 없습니다.", "이름과 시간을 정해 회의를 예약해 보세요.")}</section></div></div>`,
+
+  meeting() {
+    if (!S.mt) return head("회의", "") + `<div class="body">${empty("진행 중인 회의가 없습니다.", "회의를 시작하면 실시간 자막이 여기에 표시됩니다.", rw() ? `<button class="btn" data-a="mstart">회의 시작</button>` : "")}</div>`;
+    const m = S.mt, last = CAPS[m.n - 1][0], cs = LIVE.filter((c) => m.n >= c.at);
+    return head("주간 회의", "", `<span class="rec">${m.rec ? "<i></i>녹음 중" : "녹음이 멈췄습니다"} <span class="num" id="clk">${hms(m.sec)}</span></span>`) + `<div style="padding:0 28px 12px"><div class="note">${ic("mic", "s")}<span class="t">이 회의는 녹음되고 실시간 자막으로 기록됩니다. 원본 음성은 회의록 최종 승인 뒤 삭제됩니다.</span></div></div><div class="meet">
+    <section class="mbox" aria-label="참가자와 자막"><div class="ppl">${["A", "B", "C", "D"].map((k) => `<span class="pp ${m.rec && k === last ? "on" : ""}">${av(k, "s")}${P[k]}${m.rec && k === last ? "<small>말하는 중</small>" : k === "A" && !m.mic ? "<small>마이크 꺼짐</small>" : ""}</span>`).join("")}</div>
+      ${m.cap ? `<div class="cap" id="cap" data-keep data-end tabindex="0" role="log" aria-live="${m.live ? "polite" : "off"}" aria-label="실시간 자막">${CAPS.slice(0, m.n).map((c, i) => `<div class="ln1 ${fresh.has("cap" + i) ? "fresh" : ""}"><b>${P[c[0]]}</b><div><p>${c[2] && !m.org ? c[2] : c[1]}</p>${c[2] ? `<small>${m.org ? "" : "English에서 번역 "}<button class="btn tx" data-a="morg">${m.org ? "번역 보기" : "원문 보기"}</button></small>` : ""}</div></div>`).join("")}</div>` : `<div class="cap"><p class="mut">자막을 숨겼습니다. 기록은 계속됩니다.</p></div>`}</section>
+    <section class="mbox" aria-label="회의 정리"><div class="tabs" role="tablist">${[["ev", "일정"], ["mi", "회의록"], ["ask", "물어보기"]].map((t) => `<button role="tab" data-a="mtab" data-v="${t[0]}" aria-selected="${m.tab === t[0]}">${t[1]}</button>`).join("")}</div><div class="drb" id="mpane" data-keep>
+      ${m.tab === "ev" ? `<p class="sub">아직 확정이 아닙니다. 회의가 끝난 뒤 확인하고 확정합니다.</p>${cs.map((c) => cand(c)).join("")}<div class="cnd">${kd("old")}<h3>주간 회의</h3><p>${when(S.evs.find((e) => e.id === "e2"))}</p></div>` : m.tab === "mi" ? `<p class="sub">회의 중에 정리한 초안입니다. 내용이 번복되면 같은 자리에서 바뀝니다.</p><h3 class="grp">결정 <span class="pill">초안</span></h3><p class="m0">${m.n >= 9 ? "발표 순서는 A, B, C" : m.n >= 7 ? "발표 순서는 B, C, A <span class='pill'>논의 중</span>" : "아직 나온 결정이 없습니다."}</p><h3 class="grp">할 일 <span class="pill">초안</span></h3><p class="m0">${m.n >= 5 ? "리허설 온라인 회의 준비 · 담당자 미확정" : "아직 나온 할 일이 없습니다."}</p>` : `${S.qa.slice(-2).map((x) => `<div class="qa"><p class="q">${esc(x.q)}</p><div class="an">${answer(x.a, 1)}</div></div>`).join("")}<form class="cbar" data-a="asks"><label class="sr" for="mq">질문</label><input class="inp" id="mq" placeholder="기록에서 찾을 내용" autocomplete="off"><button class="send" aria-label="질문 보내기">${ic("send")}</button></form><p class="mut" style="font-size:13px">답변은 나에게만 보입니다.</p>`}</div></section>
+    <div class="ctl"><button class="btn ln" data-a="mmic" aria-pressed="${!m.mic}">${ic(m.mic ? "mic" : "micoff", "s")}${m.mic ? "마이크 끄기" : "마이크 켜기"}</button><button class="btn ln" data-a="mcap">${m.cap ? "자막 숨기기" : "자막 보기"}</button><button class="btn ln" data-a="mrec">${ic(m.rec ? "pause" : "play", "s")}${m.rec ? "녹음 일시정지" : "녹음 다시 시작"}</button><label class="ck"><input type="checkbox" id="mlive" data-c="mlive" ${m.live ? "checked" : ""}>자막 읽어 주기</label><span class="sp"></span><button class="btn gh" data-a="mleave">나가기</button><button class="btn rd" data-a="mend">회의 끝내기</button></div></div>`;
+  },
+  wrap() {
+    const n = S.wrap ?? 2, T = ["마지막 발화를 저장하고 있습니다.", "회의 내용을 정리하고 있습니다.", "정리가 끝났습니다."], c = S.cands.filter((k) => k.m.startsWith("주간")).length;
+    return head("회의를 정리합니다", "주간 회의 · 1월 4일") + `<div class="body"><section class="panel" style="max-width:640px" aria-live="polite"><ol class="stg">${T.map((t, i) => `<li class="${i < n || n === 2 && i === 2 ? "ok" : i === n ? "on" : ""}"><span class="c">${i < n || n === 2 ? ic("check", "s") : i === n ? `<span class="spin"></span>` : i + 1}</span>${t}</li>`).join("")}</ol>${n < 2 ? `<p class="sub" style="margin:12px 0 0">다른 화면으로 이동해도 됩니다. 끝나면 알려 드리겠습니다.</p>` : `<div class="acts">${c ? `<a class="btn" href="#confirm">일정 확인하고 확정</a>` : ""}<button class="btn ln" data-a="drw" data-v="ai">카드 보기</button><a class="btn ln" href="#minutes/${S.mins.weekly ? "weekly" : "plan"}">회의록 확인</a></div>`}</section></div>`;
+  },
+  confirm() {
+    const C = L(S.cands), g = {}; C.forEach((c) => (g[c.m] ||= []).push(c));
+    return head("회의 일정 확정", C.length ? `확정할 일정 ${C.length}건` : "", `<a class="btn ln" href="#meetings">회의 화면으로</a>${rw() && C.length > 1 ? `<button class="btn" data-a="nall">남은 일정 모두 확정</button>` : ""}`) + `<div class="body" id="body" data-keep>${C.length ? `<div class="two">${month(TODAY, (d) => `<span class="n" style="padding:0 6px">${D(d).getDate()}</span>${evOn(d).filter((e) => !C.some((c) => c.ev === e.id)).slice(0, 1).map((e) => evb(e)).join("")}${C.filter((c) => c.f.d === d).map((c) => `<span class="ev ${c.ch === "new" ? "new" : "chg"}"><span>${CH[c.ch][1]} ${esc(c.f.t)}</span></span>`).join("")}`, 1)}<section class="panel">${Object.entries(g).map(([k, a]) => `<h2 style="margin-top:4px">${k}</h2>${a.map((c) => cand(c, 1)).join("")}`).join('<div style="height:14px"></div>')}</section></div>` : empty("확정할 일정이 없습니다.", "모두 확인했습니다. 다음은 역할을 나눌 차례입니다.", `<a class="btn" href="#goals">역할 분배로 이동</a><a class="btn ln" href="#calendar">일정표 보기</a>`)}</div>`;
+  },
+  minutes() {
+    const k = S.mins[S.arg] ? S.arg : "plan", m = S.mins[k], w = m.t.split(" · ")[0], nc = S.cands.filter((c) => c.m.startsWith(w)).length, na = S.cards.filter((c) => c.st === "pending" && c.g.startsWith(w)).length, ed = rw() && !m.ok;
+    const ta = (id, l, v) => ed ? fld(id, l, `<textarea class="inp" id="${id}" rows="3">${esc(v)}</textarea>`) : `<div><h3 class="grp" style="margin:0 0 4px">${l}</h3><p class="m0" style="white-space:pre-line">${esc(v)}</p></div>`;
+    return head("회의록 최종 확인", m.t, `<a class="btn ln" href="#meetings">회의 화면으로</a>`) + `<div class="body" id="body" data-keep><div class="two"><form class="panel" data-a="msave" data-v="${k}"><h2>회의록 <span class="pill ${m.ok ? "ok" : "wt"}">${m.ok ? "최종 승인됨" : "최종 승인 전"}</span></h2><div class="stack" style="margin-top:12px">${ta("ms" + k, "요약", m.sum)}${ta("md" + k, "결정", m.dec)}${ta("mt" + k, "할 일", m.todo)}</div>${ed ? `<div class="acts"><button class="btn ln">고친 내용 저장</button></div>` : ""}</form>
+    <div class="stack"><section class="panel"><h2>원본 음성 <span class="pill ${m.ok ? "" : "wt"}">${m.ok ? "삭제됨" : "임시 보관 중"}</span></h2><p class="sub">${m.ok ? "회의록을 승인해 원본 음성을 삭제했습니다. 자막 기록은 남아 있습니다." : `승인하지 않으면 ${m.del}에 자동 삭제됩니다.`}</p>${ed ? isPM() ? `<button class="btn" data-a="mok" data-v="${k}">최종 승인하고 원본 음성 삭제</button>` : `<p class="m0"><b>PM이 최종 승인합니다.</b></p>` : ""}</section>
+    <section class="panel"><h2>남은 확인</h2><div class="li"><span class="t2"><b>할 일·결정 카드 ${na}개</b></span>${na ? `<button class="btn ln sm" data-a="drw" data-v="ai">카드 보기</button>` : `<span class="pill ok">확인 끝</span>`}</div><div class="li"><span class="t2"><b>일정 ${nc}건</b></span>${nc ? `<a class="btn ln sm" href="#confirm">일정 확정</a>` : `<span class="pill ok">확인 끝</span>`}</div></section></div></div></div>`;
+  },
+
+  calendar() {
+    const c = S.cal, n = L(S.cands).length, wk = add(c.at, -D(c.at).getDay());
+    return head("일정표", "", rw() ? `<button class="btn" data-a="evnew">${ic("plus", "s")}일정 등록</button>` : "") + `<div class="body" id="body" data-keep>${n ? `<div class="note w gap">${ic("cal", "s")}<span class="t">회의에서 나온 일정 ${n}건을 확정해 주세요.</span><a class="btn ln sm" href="#confirm">일정 확정</a></div>` : ""}
+    <div class="gsync gap">${S.google === "ok" ? `${ic("sync", "s")}<span class="t"><b>Google Calendar 연동됨.</b> 개인 일정은 내 캘린더에, 팀 일정은 공용 캘린더에 함께 저장합니다.</span><a class="btn ln sm" href="https://calendar.google.com/" target="_blank" rel="noopener">${ic("ext", "s")}Google Calendar 열기<span class="sr"> (새 탭)</span></a>` : `${ic("al", "s")}<span class="t"><b>${S.google === "expired" ? "Google Calendar 연결이 만료되었습니다." : "Google Calendar가 연결되지 않았습니다."}</b> 일정은 Puzzle에 저장되고, 연결하면 동기화됩니다.</span><a class="btn sm" href="#settings">설정에서 연결</a>`}</div>
+    <div class="row gap" style="gap:10px"><button class="ib s" data-a="calmv" data-v="-1" aria-label="이전">${ic("l")}</button><h2 style="margin:0;font-size:18px" aria-live="polite">${calTitle()}</h2><button class="ib s" data-a="calmv" data-v="1" aria-label="다음">${ic("r")}</button><button class="btn ln sm" data-a="calmv" data-v="0">오늘</button><span style="flex:1"></span>
+    <div class="seg" role="group" aria-label="일정 구분">${[["all", "전체"], ["me", "개인"], ["team", "팀"]].map((x) => `<button data-a="calf" data-v="${x[0]}" aria-pressed="${c.f === x[0]}">${x[1]}</button>`).join("")}</div><div class="seg" role="group" aria-label="보기">${[["month", "월"], ["week", "주"], ["day", "일"]].map((x) => `<button data-a="calv" data-v="${x[0]}" aria-pressed="${c.v === x[0]}">${x[1]}</button>`).join("")}</div></div>
+    ${c.v === "month" ? month(c.at, (d) => { const a = evOn(d); return `<button class="n" data-a="cald" data-v="${d}" aria-label="${md(d)}, 일정 ${a.length}건">${D(d).getDate()}</button>${a.slice(0, 2).map((e) => evb(e)).join("")}${a.length > 2 ? `<button class="more" data-a="calmore" data-v="${d}">+${a.length - 2} 더보기</button>` : ""}`; }) + `<section class="agenda panel" aria-label="고른 날의 일정"><h2>${md(c.sel)}</h2>${evOn(c.sel).map((e) => `<div class="li"><span class="t2"><b>${esc(e.t)}</b><span>${e.all ? "종일" : e.s + "~" + e.e} · ${e.scope === "me" ? "개인" : "팀"} · ${synced(e) ? "Google Calendar에 등록됨" : "동기화 대기"}</span></span><button class="btn ln sm" data-a="ev" data-v="${e.id}">자세히</button></div>`).join("") || `<p class="sub m0">일정이 없습니다.</p>`}</section>` : grid(c.v === "day" ? [c.at] : Array.from({ length: 7 }, (_, i) => add(wk, i)))}
+    <ul class="leg" aria-label="표시 설명"><li>${ic("mic", "s")}회의 예약</li><li>${ic("check", "s")}승인한 할 일</li><li>${ic("cal", "s")}일정</li><li>${ic("sync", "s")}Google Calendar에 등록됨</li><li>${ic("wait", "s")}동기화 대기</li></ul>
+    <p class="mut" style="font-size:13px;margin:8px 0 0">다른 팀원의 개인 일정은 보이지 않습니다. 시간은 대한민국 표준시입니다.</p></div>`;
+  },
+
+  goals() {
+    const T = L(S.todos), dn = T.filter((t) => t.st === "done").length, p = T.length ? Math.round(dn / T.length * 100) : 0, g = S.goal, wt = T.filter((t) => t.st === "wait").length;
+    if (S.st === "empty") return head("목표", "") + `<div class="body">${empty("아직 팀 목표가 없습니다.", isPM() ? "목표를 입력하면 AI가 역할 분배를 제안합니다." : "PM이 목표를 입력하면 여기에 표시됩니다.", isPM() ? `<button class="btn" data-a="gedit">팀 목표 입력</button>` : "")}</div>`;
+    return head("목표", "", isPM() && rw() ? `<button class="btn ln" data-a="gedit">${ic("edit", "s")}목표 수정</button>` : "") + `<div class="body" id="body" data-keep><section class="panel gap"><div class="goalh"><div><h2>${esc(g.t)}</h2><p class="sub m0" style="margin-top:4px">${esc(g.x)}</p><p class="sub m0">${md(g.s)} ~ ${md(g.e)}</p></div><div><div class="pct num">${p}%</div><div class="bar" role="progressbar" aria-valuenow="${p}" aria-valuemin="0" aria-valuemax="100" aria-label="목표 달성률"><i style="transform:scaleX(${p / 100})"></i></div><p class="sub m0" style="margin-top:4px">할 일 ${T.length}개 중 ${dn}개 승인됨</p></div></div><ul class="ms">${g.ms.map((m) => `<li>${m[1] ? `<span style="color:var(--te);display:flex">${ic("check", "s")}</span>` : `<span class="dot"></span>`}${esc(m[0])}<span class="sr">${m[1] ? "완료" : "진행 전"}</span></li>`).join("")}</ul></section>
+    ${p === 100 && isPM() && rw() ? `<div class="note gap"><span class="t">목표를 모두 달성했습니다. 프로젝트를 완료할까요?</span><button class="btn sm" data-a="finish">완료하기</button></div>` : ""}
+    <div class="two"><section class="panel"><h2>할 일 ${wt ? `<span class="pill wt">완료 승인 대기 ${wt}</span>` : ""}</h2>${T.map((t) => `<div class="li"><span class="t2"><b>${esc(t.t)}</b><span>${P[t.who]} · ${t.due}까지</span>${t.ev.map((v) => `<span class="row" style="gap:4px">${ic(/파일/.test(v) ? "clip" : /완료했/.test(v) ? "check" : "code", "s")}${esc(v)}</span>`).join("")}</span>${t.st === "done" ? `<span class="pill ok">완료</span>${t.who === "A" && rw() ? `<button class="btn gh sm" data-a="tun" data-v="${t.id}" aria-label="${esc(t.t)} 완료 해제">완료 해제</button>` : ""}` : t.st === "wait" ? `<span class="pill wt">완료 승인 대기</span>${isPM() && rw() ? `<button class="btn sm" data-a="tok" data-v="${t.id}" aria-label="${esc(t.t)} 완료 승인">완료 승인</button><button class="btn ln sm" data-a="tno" data-v="${t.id}" aria-label="${esc(t.t)} 미완료로 두기">미완료로 두기</button>` : ""}` : t.who === "A" && rw() ? `<button class="btn ln sm" data-a="treq" data-v="${t.id}" aria-label="${esc(t.t)} 완료했어요">완료했어요</button><label class="btn ln sm" style="cursor:pointer">결과 파일 올리기<input type="file" class="sr" data-c="tfile" data-v="${t.id}" aria-label="${esc(t.t)} 결과 파일 올리기"></label>` : `<span class="pill">진행 중</span>`}</div>`).join("")}</section>
+    <section class="panel"><h2>역할 분배</h2>${!isPM() ? `<p class="sub m0">PM이 역할 분배를 검토합니다. 정해지면 할 일 목록에 나타납니다.</p>` : S.cands.length ? `<p class="sub">회의 일정을 모두 확정하면 AI가 역할을 제안합니다. 남은 일정은 ${S.cands.length}건입니다.</p><a class="btn ln sm" href="#confirm">일정 확정</a>` : S.splitDone ? `<p class="sub">제안한 역할로 할 일을 만들었습니다.</p><button class="btn ln sm" data-a="splitok">다시 수락</button>` : S.split ? `<p class="sub">담당자를 바꾼 뒤 수락할 수 있습니다.</p><form data-a="splitok">${S.split.map((x, i) => `<div class="li"><span class="t2"><b>${x[0]}</b><span>${x[2]}</span></span><label><span class="sr">${x[0]} 담당자</span><select class="inp" style="width:110px" id="sp${i}">${opts(Object.entries(P), x[1])}</select></label></div>`).join("")}${rw() ? `<div class="acts"><button class="btn">역할 분배 수락</button></div>` : ""}</form>` : `<p class="sub">확정한 일정과 결정으로 역할을 나눕니다.</p><button class="btn" data-a="split" ${rw() ? "" : "disabled"}>역할 분배 제안 받기</button>`}</section></div></div>`;
+  },
+
+  library() {
+    const q = S.q.trim().toLowerCase(), hit = (...a) => a.join(" ").toLowerCase().includes(q), T = S.lib;
+    const D1 = L(S.docs).filter((d) => hit(...d)), F = L(S.files).filter((f) => hit(f.n, f.by)), G = L(S.gh).filter((g) => (S.ghf === "전체" || g[0] === S.ghf) && hit(...g));
+    const none = (t, d) => q ? empty("검색 결과가 없습니다.", "다른 단어로 찾아보세요.", `<button class="btn ln sm" data-a="qclr">검색 지우기</button>`) : empty(t, d);
+    return head("자료실", "", T === "files" && rw() ? `<label class="btn" style="cursor:pointer">${ic("plus", "s")}파일 올리기<input type="file" class="sr" data-c="upl" aria-label="파일 올리기"></label>` : "") + `<div class="body" id="body" data-keep><div class="row gap" style="gap:12px"><div class="seg" role="group" aria-label="자료 종류">${[["docs", "회의록·요약"], ["gh", "작업 기록"], ["files", "공유 파일"]].map((x) => `<button data-a="lib" data-v="${x[0]}" aria-pressed="${T === x[0]}">${x[1]}</button>`).join("")}</div><label style="flex:1 1 200px;max-width:340px"><span class="sr">자료 검색</span><input class="inp" id="libq" type="search" data-i="libq" value="${esc(S.q)}" placeholder="제목, 올린 사람 검색"></label>${T === "gh" ? `<div class="row">${["전체", "커밋", "PR"].map((x) => `<button class="chip" data-a="ghf" data-v="${x}" aria-pressed="${S.ghf === x}">${x}</button>`).join("")}</div>` : ""}</div>
+    ${S.up && T === "files" ? `<div class="note e gap" role="alert">${ic("al", "s")}<span class="t">${S.up}</span><button class="btn ln sm" data-a="upx">닫기</button></div>` : ""}<section class="panel">
+    ${T === "docs" ? D1.map((d) => `<div class="li">${ic("doc")}<span class="t2"><b>${esc(d[0])}</b><span>${d[1]} · ${d[2]}</span></span>${d[3] ? `<span class="pill ${d[3] === "승인됨" ? "ok" : "wt"}">${d[3]}</span>` : ""}<button class="btn ln sm" data-a="doc" data-v="${esc(d[0])}">열기</button></div>`).join("") || none("저장된 문서가 없습니다.", "회의록을 승인하면 여기에 저장됩니다.")
+      : T === "gh" ? `${S.github !== "ok" ? `<div class="note w" style="margin-bottom:8px"><span class="t">GitHub 연결이 만료되어 1월 3일까지의 기록만 보입니다.</span><a class="btn ln sm" href="#settings">설정에서 다시 연결</a></div>` : ""}${G.map((g) => `<div class="li"><span class="pill ${g[0] === "PR" ? "co" : ""}">${g[0]}</span><span class="t2"><b>${esc(g[1])}</b><span>${g[2]} · ${g[3]}</span></span>${g[4] ? `<span class="pill ok">${g[4]}</span>` : ""}</div>`).join("") || none("작업 기록이 없습니다.", "저장소에 커밋이나 PR이 생기면 표시됩니다.")}`
+        : F.map((f) => `<div class="li">${ic("clip")}<span class="t2"><b style="overflow-wrap:anywhere">${esc(f.n)}</b><span>${f.z} · ${f.by} · ${f.d}</span></span><button class="ib" data-a="dl" aria-label="${esc(f.n)} 내려받기">${ic("down")}</button>${rw() ? `<button class="ib" data-a="fdel" data-v="${f.id}" aria-label="${esc(f.n)} 삭제">${ic("trash")}</button>` : ""}</div>`).join("") || none("공유한 파일이 없습니다.", "100MB 이하 파일을 올릴 수 있습니다.")}</section></div>`;
+  },
+
+  portfolio() {
+    const p = S.pf;
+    return head("포트폴리오", "") + `<div class="body" id="body" data-keep><div class="seg gap" role="group" aria-label="포트폴리오 구분">${[["ws", "이 워크스페이스"], ["me", "개인 프로필"]].map((x) => `<button data-a="pft" data-v="${x[0]}" aria-pressed="${p.tab === x[0]}">${x[1]}</button>`).join("")}</div>${p.tab === "ws" ? `<div class="two"><section class="panel"><h2>${esc(S.ws)}</h2><form data-a="pfs"><div class="stack" style="gap:6px;margin-top:10px">${inp("pfr", "맡은 역할", p.role, 'maxlength="60"')}${inp("pfk", "사용한 기술 (쉼표로 구분)", p.skills, 'maxlength="120"')}</div><button class="btn ln">저장</button></form></section><section class="panel"><h2>활동 기록</h2><p class="sub">승인된 할 일과 회의 참여가 기록됩니다.</p>${p.log.map((l) => `<div class="li">${ic("check", "s")}<span class="t2">${esc(l)}</span></div>`).join("")}<div class="acts"><button class="btn sm" data-a="pfl">활동 기록 반영</button></div></section></div>` : `<section class="panel" style="max-width:680px"><div class="row" style="gap:14px">${av("A", "l")}<div><h2 style="margin:0;font-size:18px">팀원 A</h2><p class="sub m0">${esc(p.role)}</p></div></div><h3 class="grp">기술</h3><div class="row">${p.skills.split(",").map((k) => k.trim()).filter(Boolean).map((k) => `<span class="pill co">${esc(k)}</span>`).join("")}</div><h3 class="grp">프로젝트</h3><div class="li"><span class="t2"><b>지난 학기 프로젝트</b><span>자료 조사와 발표</span></span></div>${p.merged ? `<div class="li"><span class="t2"><b>${esc(S.ws)}</b><span>${esc(p.role)}</span></span></div>` : ""}<label class="ck" style="margin-top:12px"><input type="checkbox" id="pfpub" data-c="pub" ${p.pub ? "checked" : ""}>같은 팀원에게 내 프로필 공개</label></section>`}</div>`;
+  },
+
+  settings() {
+    const ac = (k, n, d) => { const s = S[k]; return `<div class="acc"><span class="t2"><b>${n}</b><span>${s === "ok" ? "연결됨" : s === "expired" ? "연결이 만료되었습니다" : d}</span></span><button class="btn ${s === "ok" ? "ln" : ""} sm" data-a="acct" data-v="${k}" aria-label="${n} ${s === "ok" ? "연결 끊기" : "연결"}">${s === "ok" ? "연결 끊기" : s === "expired" ? "다시 연결" : "연결하기"}</button></div>`; };
+    return head(S.lang === "ko" ? "설정" : "Settings", "") + `<div class="body" id="body" data-keep><div class="setg"><section class="panel"><h2>외부 계정</h2><p class="sub">내 계정 권한은 여기에서만 연결하고 끊습니다.</p>${ac("google", "Google 캘린더와 문서", "개인 일정과 문서를 저장할 수 있습니다")}${ac("github", "GitHub", "작업 기록을 읽고 이슈를 만들 수 있습니다")}</section>
+    <section class="panel"><h2>${S.lang === "ko" ? "언어" : "Language"}</h2><p class="sub">${S.lang === "ko" ? "예시 화면에서는 메뉴 이름만 바뀝니다." : "In this sample, only the menu names change."}</p><div class="seg" role="group" aria-label="언어">${[["ko", "한국어"], ["en", "English"]].map((x) => `<button data-a="lang" data-v="${x[0]}" aria-pressed="${S.lang === x[0]}">${x[1]}</button>`).join("")}</div></section>
+    <section class="panel"><h2>워크스페이스</h2><div class="acc"><span class="t2"><b>AI 모델</b><span>${S.model}</span></span>${isPM() && rw() ? `<button class="btn ln sm" data-a="model">바꾸기</button>` : `<span style="font-size:14px">PM이 설정합니다</span>`}</div><div class="acc"><span class="t2"><b>멤버와 프로젝트 관리</b><span>PM ${P[pm()]} · 5명</span></span><a class="btn ln sm" href="#manage">관리 열기</a></div></section>
+    <section class="panel"><h2>계정</h2><div class="acc"><span class="t2"><b>로그아웃</b><span>이 기기에서 나갑니다</span></span><a class="btn ln sm" href="#login">로그아웃</a></div><div class="acc"><span class="t2"><b>회원 탈퇴</b><span>개인 연결과 프로필이 삭제됩니다</span></span><button class="btn ln sm" style="color:var(--redT)" data-a="quit">탈퇴하기</button></div></section></div></div>`;
+  },
+  manage() {
+    const m = isPM();
+    return head("워크스페이스 관리", esc(S.ws), m && rw() ? `<button class="btn" data-a="invite">${ic("users", "s")}팀원 초대</button>` : "") + `<div class="body" id="body" data-keep><div class="setg"><section class="panel"><h2>멤버 5명</h2>${Object.keys(P).map((k) => `<div class="li">${av(k)}<span class="t2"><b>${P[k]}</b></span>${k === pm() ? `<span class="pill co">PM</span>` : m && rw() ? `<button class="btn gh sm" data-a="pmgive" data-v="${k}" aria-label="${P[k]}에게 PM 넘기기">PM 넘기기</button>` : ""}</div>`).join("")}</section>${m ? `<div class="stack"><section class="panel"><h2>가입 요청 ${S.reqs.length ? `<span class="badge">${S.reqs.length}</span>` : ""}</h2>${S.reqs.map((r) => `<div class="li">${av(r[0])}<span class="t2"><b>${r[1]}</b><span>${r[2]}${r[2] === "새 링크 요청" ? " · 승인하면 24시간 링크를 보냅니다" : ""}</span></span>${rw() ? `<button class="btn sm" data-a="rqok" data-v="${r[0]}" aria-label="${r[1]} 승인">승인</button><button class="btn ln sm" data-a="rqno" data-v="${r[0]}" aria-label="${r[1]} 거절">거절</button>` : ""}</div>`).join("") || `<p class="sub m0">기다리는 요청이 없습니다.</p>`}</section>
+    <section class="panel"><h2>공용 캘린더</h2><label class="fld">팀 일정을 저장할 캘린더<select class="inp" id="shc" data-c="shc" ${rw() ? "" : "disabled"}>${opts([["캡스톤 공용 캘린더", "캡스톤 공용 캘린더"], ["발표 준비 캘린더", "발표 준비 캘린더"]], S.shared)}</select></label></section>
+    <section class="panel"><h2>${rw() ? "프로젝트 완료" : "워크스페이스 재개"}</h2><p class="sub">${rw() ? "완료하면 모두 보기만 할 수 있습니다. PM이 다시 열 수 있습니다." : "다시 열면 대화와 저장을 이어서 할 수 있습니다."}</p><button class="btn ln" data-a="${rw() ? "finish" : "reopen"}">${rw() ? "프로젝트 완료하기" : "워크스페이스 재개"}</button></section></div>` : `<section class="panel"><h2>관리 권한</h2><p class="sub m0">초대, 가입 승인, 프로젝트 완료는 PM만 할 수 있습니다. 지금 PM은 ${P[pm()]}입니다.</p></section>`}</div></div>`;
+  },
+};
+
+/* ── 그리기 ── */
+function render() {
+  const root = $("#root"), act = document.activeElement, sel = root.contains(act) ? selOf(act) : "", keep = {}, vals = {}, pos = act?.selectionStart;
+  $$("[data-keep]", root).forEach((e) => keep[e.id] = [e.scrollTop, e.scrollHeight - e.scrollTop - e.clientHeight < 60, e.scrollLeft]);
+  $$("input[id]:not([type=file]),textarea[id]", root).forEach((e) => vals[e.id] = [e.value, e.checked, e.defaultValue]);
+  const same = root.dataset.v === S.view + S.arg;
+  root.innerHTML = OUT.includes(S.view) ? V[S.view]() : shell(); root.dataset.v = S.view + S.arg;
+  if (same) Object.entries(vals).forEach(([i, v]) => { const e = document.getElementById(i); if (e && e.defaultValue === v[2]) { if (e.type === "checkbox") { if (!e.dataset.c) e.checked = v[1]; } else e.value = v[0]; } });
+  $$("[data-keep]", root).forEach((e) => { const k = same && keep[e.id]; if (e.dataset.end != null && (!k || k[1])) e.scrollTop = e.scrollHeight; else if (k) { e.scrollTop = k[0]; e.scrollLeft = k[2]; } });
+  if (sel) { const e = $(sel, root); if (e) { e.focus({ preventScroll: true }); try { if (pos != null) e.setSelectionRange(pos, pos); } catch {} } else ($(".drw:not([inert]) h2") || $("#view h1"))?.focus({ preventScroll: true }); }
+  const cur = $(".nav [aria-current]"); if (cur) cur.parentNode.scrollLeft = cur.offsetLeft - 60;
+  sync(); fresh.clear();
+  $("#jump").value = S.view; $("#role").value = S.role; $("#state").value = S.st;
+}
+function sync() { const q = $("#chatq"); if (q) { $("#sendb").disabled = !q.value.trim(); $("#men").hidden = !/(^|\s)@[a-z]*$/i.test(q.value); } }
+let first = true;
+function route() {
+  const [v, a] = (location.hash.slice(1) || "login").split("/");
+  S.view = V[v] ? v : "login"; S.arg = a || ""; S.wsm = false; S.edit = null; if (OUT.includes(S.view)) S.drw = null; if (innerWidth < 901) S.drw = null;
+  render(); document.title = `${$("h1")?.innerText.replace(/\n/g, " ") || "Puzzle"} · Puzzle 예시 화면`;
+  if (!first) $("h1")?.focus({ preventScroll: true }); first = false;
+}
+addEventListener("hashchange", () => { shut(); route(); });
+
+/* ── 동작 ── */
+const C = (id) => S.cards.find((c) => c.id === id), T = (id) => S.todos.find((t) => t.id === id);
+function apply(c) {
+  const f = c.f;
+  if (c.type === "event") S.evs.push({ id: nid("e"), t: f.t, d: f.d, s: f.s, e: f.e, scope: f.scope, k: "event", sync: S.google === "ok" ? 1 : 0 });
+  if (c.ev) { const e = S.evs.find((x) => x.id === c.ev); if (e) Object.assign(e, { d: f.d || e.d, s: f.s, e: f.e }, c.type === "update" ? { t: f.t } : {}); }
+  if (c.type === "todo") S.todos.push({ id: nid("t"), t: f.t, who: f.who, due: md(f.d).replace(/ \(.+/, ""), st: "open", ev: [] });
+  if (c.type === "doc") S.docs.unshift([f.t, "공유 자료", "1월 4일", ""]);
+}
+function run(c) {
+  c.st = "approved"; if (S.pop === c.id) S.pop = null; render(); say("승인했습니다. 실행 중입니다.");
+  setTimeout(() => { c.st = "executed"; c.recent = 1; apply(c); render(); toast(isEv(c) ? S.google === "ok" ? "일정표에 저장하고 캘린더에 동기화했습니다." : "일정표에 저장했습니다. 캘린더는 연결 후 동기화됩니다." : `${c.kind}에 반영했습니다.`.replace("할 일에", "할 일 목록에").replace("결정에", "결정 기록에")); say("실행을 마쳤습니다."); }, 1100);
+}
+function post(t, by = "A") { const m = { id: nid("m"), by, at: "오후 2:" + pad(Math.min(59, 20 + S.msgs.length)), t }; S.msgs.push(m); fresh.add(m.id); return m; }
+function parse(t) {
+  const d = t.match(/(\d{1,2})월\s*(\d{1,2})일/), h = t.match(/(오전|오후)?\s*(\d{1,2})시\s*(반)?/), day = d ? `2027-${pad(d[1])}-${pad(d[2])}` : /내일/.test(t) ? "2027-01-05" : /오늘/.test(t) ? TODAY : "";
+  const base = { id: nid("k"), st: "pending", g: "팀 대화 · 1월 4일", by: "팀원 A", q: t };
+  if (/할게|까지/.test(t)) return { ...base, kind: "할 일", type: "todo", f: { t: t.replace(/(은|는)?\s*제가|할게요?\.?|[.!]/g, "").trim().slice(0, 60), d: day, who: "A" }, why: "하겠다고 말한 내용입니다.", to: "할 일 목록", acc: "Puzzle 내부" };
+  if (h || d && /회의|모임|점검|발표|연습|만나/.test(t)) { let n = h ? +h[2] : 0; if (h && h[1] !== "오전" && n < 8) n += 12; if (h && h[1] === "오후" && n < 12) n += 12; const m = h?.[3] ? "30" : "00"; const w = t.match(/([가-힣A-Za-z]+ ?(회의|모임|점검|발표|연습))/); return { ...base, kind: "새 일정", type: "event", f: { t: (w ? w[1] : "새 일정").replace(/^(시에|에|일에|오후|오전)\s*/, ""), d: day, s: h ? `${pad(n)}:${m}` : "", e: h ? `${pad(Math.min(23, n + 1))}:${m}` : "", scope: "team" }, why: "모임 시간을 제안하는 말입니다.", to: "일정표, 공용 캘린더", acc: "워크스페이스 공용 계정" }; }
+}
+function ask(q, el) {
+  if (!q.trim()) return; if (el) el.value = "";
+  const x = { q: q.trim(), a: { load: 1 } }; S.qa.push(x); render(); const b = $("#drb"); if (b) b.scrollTop = b.scrollHeight;
+  setTimeout(() => { x.a = reply(q, 0); render(); if ($("#drb")) $("#drb").scrollTop = 1e6; say(x.a.t); }, 900);
+}
+const rng = (s, e, si) => s && e && e > s ? true : fail(si, "종료 시간은 시작보다 늦어야 합니다.");
+const okFile = (f) => /\.(exe|msi|bat|cmd|sh|app|dmg|com|scr|js|jar|ps1)$/i.test(f.name) ? "실행 파일은 올릴 수 없습니다." : f.size > 100 * 1048576 ? "100MB 이하 파일만 올릴 수 있습니다." : "";
+const zf = (n) => n > 1048576 ? (n / 1048576).toFixed(1) + "MB" : Math.max(1, Math.round(n / 1024)) + "KB";
+const evForm = (e) => `<div class="fg" style="margin-top:12px">${inp("ft", "제목", e.t, 'maxlength="100" autocomplete="off"', "w")}${inp("fd", "날짜", e.d, 'type="date"')}${inp("fs", "시작", e.s || "10:00", 'type="time"')}${inp("fe", "종료", e.e || "11:00", 'type="time"')}${fld("fo", "구분", `<select class="inp" id="fo">${opts([["team", "팀 일정"], ["me", "개인 일정"]], e.scope)}</select>`)}<label class="ck"><input type="checkbox" id="fa" ${e.all ? "checked" : ""}>종일</label><fieldset class="w" id="fpw" style="border:0;padding:0;margin:0"><legend style="font-size:14px;font-weight:500">참여할 사람</legend><div class="row" style="gap:4px 18px">${Object.entries(P).map(([k, n]) => `<label class="ck"><input type="checkbox" name="fp" value="${k}" ${!e.who || e.who.includes(k) ? "checked" : ""}>${n}</label>`).join("")}</div></fieldset>${fld("fx", "설명 (선택)", `<textarea class="inp" id="fx" maxlength="500">${esc(e.x || "")}</textarea>`, "w")}</div>`;
+function readEv() {
+  const g = (i) => $("#" + i).value, o = { t: g("ft").trim(), d: g("fd"), s: g("fs"), e: g("fe"), scope: g("fo"), all: $("#fa").checked ? 1 : 0, x: g("fx"), who: g("fo") === "me" ? ["A"] : $$("[name=fp]:checked").map((i) => i.value) };
+  if (!o.t) return fail("ft", "제목을 입력해 주세요."); if (!o.d) return fail("fd", "날짜를 골라 주세요."); if (!o.all && !rng(o.s, o.e, "fe")) return false; return o;
+}
+function commit(c) {
+  if (c.ch === "new") S.evs.push({ id: nid("e"), ...c.f, k: "event", sync: S.google === "ok" ? 1 : 0 });
+  if (c.ch === "chg") Object.assign(S.evs.find((e) => e.id === c.ev) || {}, c.f);
+  if (c.ch === "del") S.evs = S.evs.filter((e) => e.id !== c.ev);
+  S.cands = S.cands.filter((x) => x !== c);
+}
+const askDel = (c) => modal("이 일정을 취소할까요?", `<p class="sub"><b>${esc(c.f.t)}</b> · ${when(c.f)}<br>모든 팀원의 일정표에서 사라집니다.</p>`, `<button class="btn gh" data-a="shut">그대로 두기</button><button class="btn rd" data-a="ndely" data-v="${c.id}">일정 취소 확정</button>`);
+const A = {
+  go, shut, st(v) { S.st = v; render(); },
+  wsm() { S.wsm = !S.wsm; render(); }, ws(v) { S.ws = v; if (S.st === "done") S.st = "ok"; S.wsm = false; go("chat"); }, wsdone() { S.ws = "지난 학기 프로젝트"; S.st = "done"; go("chat"); },
+  drw(v, b) { const o = S.drw; S.drw = o === v ? null : v || null; if (S.drw) { S.drwBack = selOf(b); S.pop = null; } render(); if (S.drw) $("#dh")?.focus({ preventScroll: true }); else (S.drwBack && $(S.drwBack) || $(".fab"))?.focus(); },
+  aitab(v) { S.aiTab = v; render(); }, cttab(v) { S.ctTab = v; render(); }, ask() { S.drw = "ai"; S.aiTab = "ask"; S.pop = null; render(); $("#askq")?.focus(); }, asks(v, f) { const i = $("input", f); ask(i.value, i); }, qk(v) { ask(v); },
+  src() { modal("원문", `<p><b>팀원 B</b> <span class="mut">14:22</span></p><p>“검토 기간이 일주일은 필요하니까 배포는 1월 20일로 하죠.”</p>`, `<button class="btn" data-a="shut">닫기</button>`); }, share() { toast("회의방에 답변을 공유했습니다."); },
+  dm(v) { S.dm = v || null; S.ctTab = "dm"; render(); $("#dmq")?.focus(); }, dmopen(v, b) { S.drw = "ct"; S.ctTab = "dm"; S.drwBack = selOf(b); render(); $("#dh").focus(); }, dms(v, f) { const i = $("input", f), t = i.value.trim(); if (!t) return; i.value = ""; (S.dms[S.dm] ||= []).push(["A", t]); render(); $("#drb").scrollTop = 1e6; },
+  nok(v) { S.ntf = S.ntf.filter((n) => n[0] !== v); render(); toast(v === "v1" ? "수락했습니다. PM이 승인하면 들어갈 수 있습니다." : "연락처에 추가했습니다."); }, nno(v) { S.ntf = S.ntf.filter((n) => n[0] !== v); render(); toast("거절했습니다."); },
+  addc() { modal("연락처 추가", `<p class="sub">상대방의 Google 이메일로 요청을 보냅니다.</p>${inp("ce", "이메일", "", 'type="email" autocomplete="off"')}${inp("cm", "메시지 (선택)", "", 'maxlength="200"')}`, NO + `<button class="btn">요청 보내기</button>`, { submit: "addcy" }); }, addcy() { if (!$("#ce").checkValidity() || !$("#ce").value) return fail("ce", "이메일 주소를 확인해 주세요."); shut(); toast("요청을 처리했습니다."); },
+  /* 채팅 */
+  mention() { const q = $("#chatq"); q.value = q.value.replace(/@[a-z]*$/i, "@puzzle "); q.focus(); sync(); },
+  send() {
+    const q = $("#chatq"), t = q.value.trim(); if (!t) return; q.value = ""; const m = post(t); $("#msgs").scrollTop = 1e6;
+    if (S.st === "off") { m.bad = 1; render(); return; }
+    if (/^@puzzle/i.test(t)) { const r = post("", "Z"); r.ans = { load: 1 }; render(); setTimeout(() => { const a = reply(t, 1), w = a.t.split(" "); let i = 0; const k = setInterval(() => { i++; r.ans = i < w.length ? { t: w.slice(0, i).join(" ") } : a; render(); if (i >= w.length) { clearInterval(k); say("Puzzle AI: " + a.t); } }, 70); }, 700); return; }
+    const c = S.st !== "ai" && parse(t); m.an = c ? 1 : 0; render();
+    if (c) setTimeout(() => { m.an = 0; m.card = c.id; S.cards.push(c); fresh.add(c.id); S.pop = c.id; render(); say(`${c.kind} 카드가 생겼습니다. ${c.f.t}`); }, 1600);
+  },
+  resend(v) { const m = S.msgs.find((x) => x.id === v); if (S.st === "off") return toast("아직 연결되지 않았습니다."); m.bad = 0; render(); },
+  recon() { S.st = "ok"; S.msgs.push({ id: nid("m"), div: "연결이 끊긴 동안 온 메시지" }); post("콘티 파일 자료실에 올렸습니다.", "C"); render(); toast("다시 연결했습니다."); },
+  popx() { S.pop = null; render(); }, popgo() { S.pop = null; S.drw = "ai"; S.aiTab = "cards"; render(); $("#dh").focus(); },
+  /* 카드 */
+  cok(v) { const c = C(v); if (!c || c.st !== "pending" || blocked(c)) return; run(c); }, cretry(v) { run(C(v)); },
+  cno(v) { S.cards = S.cards.filter((c) => c.id !== v); if (S.pop === v) S.pop = null; render(); toast("반려했습니다. 아무것도 저장하지 않았습니다."); }, cchat(v) { S.cards = S.cards.filter((c) => c.id !== v); if (S.pop === v) S.pop = null; render(); toast("잡담으로 정정했습니다. 아무것도 저장하지 않았습니다."); },
+  cnew(v) { const c = C(v); c.type = "event"; c.kind = "새 일정"; c.ev = null; render(); toast("새 일정 카드로 바꿨습니다. 승인하면 저장됩니다."); },
+  cedit(v) { S.edit = v || null; render(); if (v) $("#" + v + "t")?.focus(); },
+  csave(id, f) { const c = C(f.dataset.id), g = (k) => $("#" + id + k)?.value; if (!g("t").trim()) return fail(id + "t", "내용을 입력해 주세요."); if (isEv(c)) { if (!g("d") && c.type !== "pick") return fail(id + "d", "날짜를 골라 주세요."); if (!rng(g("s"), g("e"), id + "e")) return; } Object.assign(c.f, { t: g("t").trim() }); if (g("d") != null) c.f.d = g("d"); if (g("s") != null) Object.assign(c.f, { s: g("s"), e: g("e"), scope: g("o") }); if (g("w") != null) c.f.who = g("w"); if (g("x") != null) c.f.x = g("x"); S.edit = null; render(); toast("카드를 고쳤습니다. 승인하면 저장됩니다."); },
+  /* 회의 */
+  mstart() { if (S.mt) return go("meeting"); modal("주간 회의를 시작할까요?", `<div class="stack" style="gap:10px;margin-top:10px"><p class="m0">회의 중에는 마이크를 사용하고, 대화를 녹음해 실시간 자막으로 기록합니다.</p><p class="m0">원본 음성은 PM이 회의록을 최종 승인하면 바로 삭제됩니다. 승인하지 않으면 회의 종료 7일 뒤 삭제됩니다.</p></div>`, NO + `<button class="btn ln" data-a="mgo" data-v="0">듣기만 하고 들어가기</button><button class="btn" data-a="mgo" data-v="1">마이크 켜고 시작</button>`); },
+  mgo(v) { S.mt = { n: 3, sec: 0, rec: 1, mic: +v, cap: 1, tab: "ev", live: 0, org: 0 }; shut(); go("meeting"); },
+  mtab(v) { S.mt.tab = v; render(); }, mmic() { S.mt.mic ^= 1; render(); }, mcap() { S.mt.cap ^= 1; render(); }, morg() { S.mt.org ^= 1; render(); }, mrec() { S.mt.rec ^= 1; render(); toast(S.mt.rec ? "녹음을 다시 시작했습니다." : "녹음이 멈췄습니다. 모든 참가자에게 표시됩니다."); },
+  mleave() { modal("회의에서 나갈까요?", `<p class="sub">다른 사람의 회의는 계속됩니다. 회의 화면에서 다시 들어올 수 있습니다.</p>`, NO + `<a class="btn" href="#meetings">나가기</a>`); },
+  mend() { modal("모두에게 회의를 끝낼까요?", `<p class="sub">모든 참가자의 회의가 끝납니다. 기록을 정리한 뒤 알려 드립니다.</p>`, NO + `<button class="btn rd" data-a="mendy">모두에게 회의 끝내기</button>`); },
+  mendy() {
+    shut(); S.mt = null; S.wrap = 0; go("wrap");
+    setTimeout(() => { S.wrap = 1; render(); }, 1600);
+    setTimeout(() => { S.wrap = 2; if (!S.mins.weekly) { S.past.unshift(["weekly", "주간 회의", "1월 4일 16:00"]); S.cands.push(...LIVE.map((c) => ({ ...c }))); S.mins.weekly = { t: "주간 회의 · 1월 4일", ok: false, del: "1월 11일", sum: "리허설 날짜와 발표 순서를 정했다. 배포 준비는 오후 1시로 옮기기로 했다.", dec: "발표 순서는 A, B, C", todo: "리허설 온라인 회의 준비 · 담당자 미확정" }; const c = { id: nid("k"), kind: "할 일", type: "todo", st: "pending", g: "주간 회의 · 1월 4일", f: { t: "리허설 온라인 회의 준비", d: "2027-01-14", who: "" }, by: "팀원 B", q: "장소는 온라인으로 하죠.", why: "누가 준비할지 말하지 않아 담당자를 비워 두었습니다.", to: "할 일 목록", acc: "Puzzle 내부" }; S.cards.push(c); } render(); toast("회의 정리가 끝났습니다."); }, 3800);
+  },
+  reserve() { const g = (i) => $("#" + i).value; $$(".err").forEach((e) => e.textContent = ""); $$("[aria-invalid]").forEach((e) => e.removeAttribute("aria-invalid")); if (!g("rn").trim()) return fail("rn", "회의 이름을 입력해 주세요."); if (!g("rd") || g("rd") < TODAY) return fail("rd", "오늘 이후 날짜를 골라 주세요."); if (!rng(g("rs"), g("re"), "re")) return; const r = { id: nid("r"), t: g("rn").trim(), d: g("rd"), s: g("rs"), e: g("re") }; S.res.push(r); S.evs.push({ ...r, scope: "team", k: "meeting", sync: 1 }); $("#rn").value = ""; render(); toast("회의를 예약했습니다. 일정표에도 표시됩니다."); },
+  rdel(v) { const r = S.res.find((x) => x.id === v); modal("회의 예약을 취소할까요?", `<p class="sub"><b>${esc(r.t)}</b> · ${when(r)}<br>모든 팀원의 일정표에서 사라집니다.</p>`, `<button class="btn gh" data-a="shut">그대로 두기</button><button class="btn rd" data-a="rdely" data-v="${v}">예약 취소</button>`); }, rdely(v) { S.res = S.res.filter((r) => r.id !== v); S.evs = S.evs.filter((e) => e.id !== v); render(); shut(); toast("예약을 취소했습니다."); },
+  nyes(v) { const c = S.cands.find((x) => x.id === v); if (c.ch === "del") return askDel(c); commit(c); render(); toast("일정표에 저장했습니다."); }, ndely(v) { commit(S.cands.find((x) => x.id === v)); render(); shut(); toast("일정을 취소했습니다."); },
+  ndel(v) { S.cands = S.cands.filter((x) => x.id !== v); render(); toast("후보를 지웠습니다. 기존 일정은 그대로입니다."); },
+  nall() { const n = S.cands.filter((c) => c.ch !== "del"); n.forEach(commit); render(); if (n.length) toast(`일정 ${n.length}건을 확정했습니다.`); if (S.cands[0]) askDel(S.cands[0]); },
+  nedit(v) { const c = S.cands.find((x) => x.id === v); modal("일정 수정", evForm(c.f), NO + `<button class="btn">고친 내용 저장</button>`, { submit: "nsave", v, wide: 1 }); }, nsave(v) { const o = readEv(); if (!o) return; const c = S.cands.find((x) => x.id === v); c.f = o; c.q = c.q.replace(/\[\[|\]\]/g, ""); render(); shut(); toast("고쳤습니다. 확정하면 일정표에 저장됩니다."); },
+  msave(k) { const m = S.mins[k]; m.sum = $("#ms" + k).value; m.dec = $("#md" + k).value; m.todo = $("#mt" + k).value; render(); toast("고친 내용을 저장했습니다."); },
+  mok(k) { modal("회의록을 최종 승인할까요?", `<p class="sub">승인하면 원본 음성이 바로 영구 삭제되고 되돌릴 수 없습니다. 회의록과 자막 기록은 남습니다.</p>`, NO + `<button class="btn rd" data-a="moky" data-v="${k}">승인하고 원본 음성 삭제</button>`); }, moky(k) { A.msave(k); S.mins[k].ok = true; const d = S.docs.find((x) => S.mins[k].t.startsWith(x[0].split(" 회의록")[0])); if (d) d[3] = "승인됨"; else S.docs.unshift([S.mins[k].t.split(" · ")[0] + " 회의록", "회의록", "1월 4일", "승인됨"]); render(); shut(); toast("회의록을 승인하고 원본 음성을 삭제했습니다."); },
+  /* 일정표 */
+  calv(v) { S.cal.v = v; render(); }, calf(v) { S.cal.f = v; render(); }, calmv(v) { const c = S.cal; if (v === "0") c.at = c.sel = TODAY; else if (c.v === "month") { const d = D(c.at.slice(0, 7) + "-01"); d.setMonth(d.getMonth() + +v); c.at = iso(d); } else c.at = add(c.at, +v * (c.v === "week" ? 7 : 1)); render(); },
+  cald(v) { S.cal.sel = v; if (innerWidth <= 640) return render(); S.cal.at = v; S.cal.v = "day"; render(); $("#view h1").focus(); }, calmore(v) { modal(md(v), evOn(v).map((e) => `<div class="li"><span class="t2"><b>${esc(e.t)}</b><span>${e.all ? "종일" : e.s + "~" + e.e} · ${EN[e.k]}</span></span><button class="btn ln sm" data-a="ev" data-v="${e.id}">자세히</button></div>`).join(""), `<button class="btn gh" data-a="shut">닫기</button>`); },
+  ev(v) { const e = S.evs.find((x) => x.id === v); modal(esc(e.t), `<p class="m0">${when(e)}</p><div class="row" style="margin:10px 0"><span class="pill co">${EN[e.k]}</span><span class="pill">${e.scope === "me" ? "개인" : "팀"}</span><span class="pill ${synced(e) ? "ok" : "wt"}">${synced(e) ? "Google Calendar에 등록됨" : "Google Calendar 동기화 대기"}</span></div><p class="sub m0">참여: ${e.scope === "me" ? "나" : (e.who || Object.keys(P)).map((k) => P[k]).join(", ") || "없음"}</p>${e.x ? `<p>${esc(e.x)}</p>` : ""}`, `${rw() ? `<button class="btn gh" style="color:var(--redT)" data-a="evdel" data-v="${v}">삭제</button><button class="btn ln" data-a="evedit" data-v="${v}">수정</button>` : ""}<button class="btn" data-a="shut">닫기</button>`); },
+  evnew() { modal("일정 등록", evForm({ d: S.cal.v === "day" ? S.cal.at : S.cal.sel, scope: "team" }), NO + `<button class="btn">일정 등록</button>`, { submit: "evsave", wide: 1 }); }, evedit(v) { modal("일정 수정", evForm(S.evs.find((e) => e.id === v)), NO + `<button class="btn">고친 내용 저장</button>`, { submit: "evsave", v, wide: 1 }); },
+  evsave(v) { const o = readEv(); if (!o) return; const e = S.evs.find((x) => x.id === v); if (e) Object.assign(e, o); else S.evs.push({ id: nid("e"), ...o, k: "event", sync: S.google === "ok" ? 1 : 0 }); S.cal.sel = o.d; render(); shut(); toast(S.google === "ok" ? "일정표에 저장했습니다." : "일정표에 저장했습니다. 캘린더는 연결 후 동기화됩니다."); },
+  evdel(v) { const e = S.evs.find((x) => x.id === v); modal(`‘${esc(e.t)}’ 일정을 삭제할까요?`, `<p class="sub">${e.scope === "team" ? "모든 팀원의 일정표에서 사라집니다." : "내 일정표와 캘린더에서 사라집니다."}</p>`, NO + `<button class="btn rd" data-a="evdely" data-v="${v}">일정 삭제</button>`); }, evdely(v) { S.evs = S.evs.filter((e) => e.id !== v); S.res = S.res.filter((e) => e.id !== v); render(); shut(); toast("일정을 삭제했습니다."); },
+  /* 목표 */
+  gedit() { const g = S.goal; modal("팀 목표", `<div class="fg" style="margin-top:12px">${inp("gt", "목표", g.t, 'maxlength="80"', "w")}${fld("gx", "자세한 내용", `<textarea class="inp" id="gx">${esc(g.x)}</textarea>`, "w")}${inp("gs", "시작일", g.s, 'type="date"')}${inp("ge", "마감일", g.e, 'type="date"')}${fld("gm", "중간 목표 (한 줄에 하나)", `<textarea class="inp" id="gm">${esc(g.ms.map((m) => m[0]).join("\n"))}</textarea>`, "w")}</div>`, NO + `<button class="btn">목표 저장</button>`, { submit: "gsave", wide: 1 }); },
+  gsave() { const t = $("#gt").value.trim(); if (!t) return fail("gt", "목표를 입력해 주세요."); if ($("#ge").value < $("#gs").value) return fail("ge", "마감일은 시작일보다 늦어야 합니다."); const old = S.goal.ms; S.goal = { t, x: $("#gx").value, s: $("#gs").value, e: $("#ge").value, ms: $("#gm").value.split("\n").map((x) => x.trim()).filter(Boolean).map((x) => [x, old.find((o) => o[0] === x)?.[1] || 0]) }; if (S.st === "empty") S.st = "ok"; render(); shut(); toast("목표를 저장했습니다."); },
+  treq(v) { const t = T(v); t.st = "wait"; t.ev = ["담당자가 완료했다고 표시함"]; render(); toast("PM에게 완료 승인을 요청했습니다."); }, tok(v) { T(v).st = "done"; if (T(v).who === "A") S.pf.fresh = T(v).t; render(); toast("완료를 승인했습니다. 달성률을 다시 계산했습니다."); }, tno(v) { T(v).st = "open"; render(); toast("진행 중으로 되돌렸습니다."); }, tun(v) { T(v).st = "open"; render(); toast("완료를 해제했습니다."); },
+  split() { S.split = [["발표 화면 마무리", "A", "화면 설계 경험이 있습니다"], ["리허설 진행", "D", "일정 조율을 맡아 왔습니다"], ["최종 점검표 작성", "E", "남은 할 일이 가장 적습니다"]]; render(); }, splitok() { if (S.splitDone) return toast("이미 할 일을 만들었습니다."); S.split.forEach((x, i) => S.todos.push({ id: nid("t"), t: x[0], who: $("#sp" + i).value, due: "1월 18일", st: "open", ev: [] })); S.splitDone = true; render(); toast("할 일 3개를 만들었습니다."); },
+  finish() { modal("프로젝트를 완료할까요?", `<p class="sub">모든 팀원이 보기만 할 수 있게 됩니다. 필요하면 PM이 다시 열 수 있습니다.</p>`, NO + `<button class="btn" data-a="finishy">프로젝트 완료</button>`); }, finishy() { S.st = "done"; S.drw = null; render(); shut(); modal("내 포트폴리오에 넣을 항목", `<p class="sub">고른 항목만 개인 프로필에 합칩니다.</p>${["맡은 역할", "사용한 기술", "완료한 할 일"].map((x) => `<label class="ck"><input type="checkbox" checked>${x}</label>`).join("")}`, `<button class="btn gh" data-a="shut">나중에</button><button class="btn" data-a="merge">프로필에 합치기</button>`); }, merge() { S.pf.merged = true; S.pf.tab = "me"; shut(); go("portfolio"); toast("개인 프로필에 합쳤습니다."); },
+  reopen() { modal("워크스페이스를 다시 열까요?", `<p class="sub">모든 팀원이 다시 대화하고 저장할 수 있습니다.</p>`, NO + `<button class="btn" data-a="reopeny">워크스페이스 재개</button>`); }, reopeny() { S.st = "ok"; render(); shut(); toast("워크스페이스를 다시 열었습니다."); },
+  /* 자료실 */
+  lib(v) { S.lib = v; render(); }, ghf(v) { S.ghf = v; render(); }, qclr() { S.q = ""; $("#libq").value = ""; render(); $("#libq").focus(); }, upx() { S.up = ""; render(); }, dl() { toast("예시 화면이라 내려받을 파일이 없습니다."); },
+  fdel(v) { const f = S.files.find((x) => x.id === v); modal(`‘${esc(f.n)}’을 삭제할까요?`, `<p class="sub">모든 팀원에게서 사라집니다.</p>`, NO + `<button class="btn rd" data-a="fdely" data-v="${v}">파일 삭제</button>`); }, fdely(v) { S.files = S.files.filter((f) => f.id !== v); render(); shut(); toast("파일을 삭제했습니다."); },
+  doc(v) { const m = v.startsWith("기획") && !/요약/.test(v); if (m) return go("minutes/plan"); if (v.startsWith("주간")) return go("minutes/weekly"); modal(esc(v), `<p>저장된 본문이 여기에 표시됩니다.</p>`, `<button class="btn ln" data-a="trans">영어로 번역</button><button class="btn" data-a="shut">닫기</button>`); }, trans(v, b) { b.disabled = true; $("#modal p").innerHTML = `<span class="spin"></span> 번역하고 있습니다. 끝난 부분부터 보여 드립니다.`; setTimeout(() => { const p = $("#modal p"); if (p) p.textContent = "The saved text appears here."; }, 1200); },
+  /* 포트폴리오, 설정 */
+  pft(v) { S.pf.tab = v; render(); }, pfs() { S.pf.role = $("#pfr").value; S.pf.skills = $("#pfk").value; render(); toast("저장했습니다."); }, pfl() { const n = S.todos.filter((t) => t.who === "A" && t.st === "done").map((t) => `${t.t} 완료`).filter((x) => !S.pf.log.some((l) => l.startsWith(x))); S.pf.log.push(...n.map((x) => x + " · 1월 4일")); render(); toast(n.length ? `활동 ${n.length}건을 반영했습니다.` : "이미 최신 기록입니다."); },
+  acct(k) { const n = k === "google" ? "Google" : "GitHub"; if (S[k] !== "ok") { S[k] = "ok"; if (k === "google") S.evs.forEach((e) => e.sync = 1); render(); return toast(`${n} 계정을 연결했습니다. (예시)`); } modal(`${n} 연결을 끊을까요?`, `<p class="sub">${k === "google" ? "개인 일정과 문서 저장이 멈춥니다." : "작업 기록을 새로 읽지 못하고 이슈를 만들 수 없습니다."}</p>`, NO + `<button class="btn rd" data-a="accty" data-v="${k}">연결 끊기</button>`); }, accty(k) { S[k] = "none"; render(); shut(); toast("연결을 끊었습니다."); },
+  lang(v) { S.lang = v; document.documentElement.lang = v; render(); }, model() { modal("AI 모델", `<label class="ck"><input type="radio" checked>Qwen4 (로컬 AI)</label><p class="sub">개발 중에는 로컬 AI만 쓸 수 있습니다. 외부 AI는 배포 전에 API 키로 추가합니다.</p>`, `<button class="btn" data-a="shut">확인</button>`); },
+  quit() { if (isPM()) return modal("PM을 먼저 넘겨 주세요", `<p class="sub">PM을 맡은 워크스페이스가 있습니다. PM을 넘긴 뒤 탈퇴해 주세요.</p>`, NO + `<a class="btn" href="#manage">PM 넘기러 가기</a>`); modal("정말 탈퇴할까요?", `<p class="sub">개인 연결과 프로필이 삭제되고 되돌릴 수 없습니다. 팀 대화와 기록은 남습니다.</p>`, NO + `<button class="btn rd" data-a="quity">회원 탈퇴</button>`); }, quity() { shut(); go("login"); toast("탈퇴했습니다. (예시)"); },
+  pmgive(k) { modal(`${P[k]}에게 PM을 넘길까요?`, `<p class="sub">PM은 한 명입니다. 넘기면 나는 일반 멤버가 되고 초대와 승인 관리를 할 수 없습니다.</p>`, NO + `<button class="btn" data-a="pmgivey" data-v="${k}">PM 넘기기</button>`); }, pmgivey(k) { S.pmKey = k; S.role = "member"; render(); shut(); toast(`${P[k]} 님이 PM이 되었습니다.`); },
+  rqok(k) { const r = S.reqs.find((x) => x[0] === k); S.reqs = S.reqs.filter((x) => x !== r); render(); toast(r[2] === "가입 요청" ? `${r[1]} 님의 가입을 승인했습니다.` : "24시간 동안 쓸 수 있는 새 링크를 보냈습니다."); }, rqno(k) { S.reqs = S.reqs.filter((x) => x[0] !== k); render(); toast("요청을 거절했습니다."); },
+  invite() { S.wsm = false; render(); modal("팀원 초대", `<p class="sub">링크를 받은 사람이 가입을 요청하면 PM이 승인합니다.</p><div class="fg">${fld("iv", "링크 사용 기간", `<select class="inp" id="iv"><option>24시간</option><option selected>3일</option><option>7일</option></select>`)}<label class="ck" style="align-self:center"><input type="checkbox" id="iv1">한 번만 쓰는 링크</label><label class="fld w">초대 링크<span class="row" style="flex-wrap:nowrap"><input class="inp" id="ivl" readonly value="https://example.com/invites/sample"><button type="button" class="btn ln" data-a="copy">링크 복사</button></span></label></div><h3 class="grp">연락처에서 초대</h3><label class="ck">${av("H", "s")}신청자 H<span style="flex:1"></span><button type="button" class="btn ln sm" data-a="ivs">초대 보내기</button></label>`, `<button class="btn gh" style="color:var(--redT)" data-a="ivx">링크 취소</button><button class="btn" data-a="shut">닫기</button>`, { wide: 1 }); $("#iv").focus(); }, copy() { const v = $("#ivl").value; (navigator.clipboard?.writeText(v) || Promise.reject()).then(() => toast("링크를 복사했습니다."), () => { $("#ivl").select(); toast("링크를 선택했습니다. 직접 복사해 주세요."); }); }, ivs(v, b) { b.disabled = true; b.textContent = "보냄"; toast("초대를 보냈습니다."); }, ivx() { shut(); toast("초대 링크를 취소했습니다."); },
+  newlink(v, b) { b.disabled = true; b.textContent = "요청함"; toast("PM에게 새 링크를 요청했습니다."); },
+  wzback() { S.wz.n--; render(); }, wznext() { const w = S.wz; if (w.n === 1) { const n = $("#wzn").value.trim(), r = $("#wzr"); if (!n) return fail("wzn", "이름을 입력해 주세요."); if (r.value && !r.checkValidity()) return fail("wzr", "https://로 시작하는 주소를 입력해 주세요."); w.name = n; w.repo = r.value; } if (w.n === 2) w.inv = $$("[name=inv]:checked").map((i) => i.value); if (w.n === 3) { WS.push([nid("w"), w.name, "#3F7A5A", 1]); S.ws = w.name; const c = w.inv.length; S.wz = { n: 1, name: "", repo: "", inv: [] }; toast(c ? `워크스페이스를 만들고 ${c}명에게 초대를 보냈습니다.` : "워크스페이스를 만들었습니다."); return go("chat"); } w.n++; render(); $("h1").focus(); },
+};
+const CG = {
+  who(v, e) { C(v).f.who = e.value; render(); }, pick(v, e) { const c = C(v); c.ev = e.value; c.f.d = S.evs.find((x) => x.id === e.value).d; render(); }, mlive(v, e) { S.mt.live = e.checked; render(); }, pub(v, e) { S.pf.pub = e.checked; toast(e.checked ? "같은 팀원이 볼 수 있습니다." : "나만 볼 수 있습니다."); }, shc(v, e) { S.shared = e.value; toast("공용 캘린더를 바꿨습니다."); },
+  attach(v, e) { const f = e.files[0]; if (!f) return; const x = okFile(f); if (x) return toast(x); post("파일을 올렸습니다.").file = `${f.name} · ${zf(f.size)}`; render(); }, upl(v, e) { const f = e.files[0]; if (!f) return; S.up = okFile(f); if (S.up) S.up = `‘${esc(f.name)}’을 올리지 못했습니다. ${S.up}`; else { S.files.unshift({ id: nid("f"), n: f.name, z: zf(f.size), by: "팀원 A", d: "1월 4일" }); toast("파일을 올렸습니다."); } render(); }, tfile(v, e) { const f = e.files[0]; if (!f) return; const x = okFile(f); if (x) return toast(x); const t = T(v); t.st = "wait"; t.ev = ["결과 파일 · " + f.name]; S.files.unshift({ id: nid("f"), n: f.name, z: zf(f.size), by: "팀원 A", d: "1월 4일" }); render(); toast("결과 파일을 올리고 완료 승인을 요청했습니다."); },
+  jump(v, e) { go(e.value); }, role(v, e) { S.role = e.value; S.pmKey = null; render(); }, state(v, e) { S.st = e.value; if (S.st !== "ok" && OUT.includes(S.view)) go("chat"); else render(); },
+};
+document.addEventListener("click", (e) => {
+  const b = e.target.closest("[data-a]"); if (S.wsm && !e.target.closest(".wsx")) { S.wsm = false; if (!b) return render(); }
+  if (!b || b.tagName === "FORM" || b.disabled) return; A[b.dataset.a](b.dataset.v, b);
+});
+document.addEventListener("submit", (e) => { e.preventDefault(); const f = e.target; if (f.dataset.a) A[f.dataset.a](f.dataset.v, f); });
+document.addEventListener("change", (e) => { const k = e.target.dataset?.c; if (k) CG[k](e.target.dataset.v, e.target); });
+document.addEventListener("input", (e) => { if (e.target.id === "chatq") sync(); if (e.target.id === "libq") { S.q = e.target.value; render(); } if (e.target.getAttribute("aria-invalid")) { e.target.removeAttribute("aria-invalid"); const x = document.getElementById(e.target.id + "-e"); if (x) x.textContent = ""; } });
+document.addEventListener("keydown", (e) => {
+  const m = $("#modal .modal");
+  if (e.key === "Escape") { if (m) shut(); else if (S.wsm) { S.wsm = false; render(); } else if ($("#men") && !$("#men").hidden) $("#men").hidden = true; else if (S.drw) A.drw(""); return; }
+  if (e.key === "Tab" && m) { const f = $$("a[href],button:not(:disabled),input,select,textarea", m), a = f[0], z = f.at(-1); if (e.shiftKey && (document.activeElement === a || document.activeElement === $("#mh"))) { e.preventDefault(); z.focus(); } else if (!e.shiftKey && document.activeElement === z) { e.preventDefault(); a.focus(); } }
+  if (e.key === "Enter" && e.target.id === "chatq" && !e.isComposing && !$("#men").hidden) { e.preventDefault(); A.mention(); }
+  if (/Arrow(Left|Right)/.test(e.key) && e.target.getAttribute?.("role") === "tab") { const t = $$("[role=tab]", e.target.parentNode), i = (t.indexOf(e.target) + (e.key === "ArrowRight" ? 1 : -1) + t.length) % t.length; t[i].focus(); t[i].click(); }
+});
+setInterval(() => { const m = S.mt; if (!m || !m.rec) return; m.sec++; if (S.view !== "meeting") return; if (m.sec % 4 === 0 && m.n < CAPS.length) { fresh.add("cap" + m.n); m.n++; LIVE.forEach((c) => c.at === m.n && fresh.add(c.id)); if (!$("#modal").innerHTML) return render(); } const c = $("#clk"); if (c) c.textContent = hms(m.sec); }, 1000);
+$("#demo").innerHTML = `<b>예시 화면<span> · 가짜 데이터, 서버 연결 없음</span></b><span class="sp"></span><label><span>화면</span><select id="jump" data-c="jump" aria-label="화면 바로가기">${[["시작", [["login", "LGN-01 로그인"], ["loginfail", "LGN-03 로그인 실패"], ["workspaces", "WSP-01 워크스페이스 선택"], ["wsnew", "WSP-02 만들기"], ["invite", "WSP-10 초대 링크"], ["expired", "WSP-11 만료된 링크"], ["denied", "WSP-12 들어갈 수 없음"], ["pending", "WSP-13 승인 대기"]]], ["핵심", [["chat", "CHT-01 팀 대화"], ["meetings", "MTG-01 회의"], ["meeting", "MTG-02 회의 중"], ["wrap", "MTG-04 자동 정리"], ["confirm", "MTG-05 일정 확정"], ["minutes", "MTG-09 회의록 확인"], ["calendar", "SCH-01 일정표"]]], ["관리", [["goals", "GOL-02 목표"], ["library", "LIB-01 자료실"], ["portfolio", "PF-01 포트폴리오"], ["settings", "SET-01 설정"], ["manage", "WSP-07 관리"]]]].map((g) => `<optgroup label="${g[0]}">${opts(g[1])}</optgroup>`).join("")}</select></label><label><span>보는 사람</span><select id="role" data-c="role" aria-label="보는 사람">${opts([["pm", "PM"], ["member", "일반 멤버"]])}</select></label><label><span>상태</span><select id="state" data-c="state" aria-label="화면 상태">${opts([["ok", "기본"], ["empty", "내용 없음"], ["off", "채팅 연결 끊김"], ["ai", "AI 사용 불가"], ["err", "서버 오류"], ["done", "완료된 워크스페이스"]])}</select></label>`;
+/* 확인용 주소: ?role=member&state=off&drw=ai&tab=ask&cal=week&live=9 */
+{ const q = new URLSearchParams(location.search); if (q.get("role")) S.role = q.get("role"); if (q.get("state")) S.st = q.get("state"); if (q.get("cal")) S.cal.v = q.get("cal"); if (q.get("live")) S.mt = { n: Math.min(CAPS.length, Math.max(1, +q.get("live") || 1)), sec: 760, rec: 1, mic: 1, cap: 1, tab: "ev", live: 0, org: 0 }; route(); if (q.get("drw")) { S.drw = q.get("drw"); if (q.get("tab")) S.aiTab = q.get("tab"); render(); } }
+</script>
+</body>
+</html>

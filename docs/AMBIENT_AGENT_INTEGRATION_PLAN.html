@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JobsCord 엠비언트 에이전트 다음 단계 실행 계획서</title>
+  <title>Puzzle 엠비언트 에이전트 다음 단계 실행 계획서</title>
   <style>
     :root {
       --bg: #eef2f6;
@@ -225,14 +225,14 @@
 </head>
 <body>
   <div class="toolbar">
-    <span class="toolbar-title">JobsCord · 엠비언트 에이전트 실행 계획서</span>
+    <span class="toolbar-title">Puzzle · 엠비언트 에이전트 실행 계획서</span>
     <button class="btn" onclick="window.print()">인쇄 / PDF 저장</button>
   </div>
 
   <article id="doc">
     <header>
       <div class="eyebrow">Action Plan &amp; Architecture Rationale</div>
-      <h1>JobsCord 엠비언트 에이전트 실전 검증 및 본 서비스 연동 계획서</h1>
+      <h1>Puzzle 엠비언트 에이전트 실전 검증 및 본 서비스 연동 계획서</h1>
       <div class="meta">
         <span><strong>작성일</strong> 2026-12-21</span>
         <span><strong>현재 상태</strong> <code>1217_date_test</code> PoC 검증 완료</span>
@@ -313,7 +313,7 @@
       <div class="dod">
         <ul>
           <li><strong>실전 감지 검증</strong>: 팀원 실제 채팅 100건 이상 테스트에서 일정·할 일 누락률(FN) 10% 이하 확인</li>
-          <li><strong>엔드투엔드 연동</strong>: <code>jobscord</code> 채팅방에 일정/할 일 메시지를 입력하면 별도 호출(<code>@ai</code>) 없이 Puzzle UI 승인 창에 카드가 자동 생성되고, 오탐 시 PC2가 자동 차단</li>
+          <li><strong>엔드투엔드 연동</strong>: <code>jobscord</code> 채팅방에 일정/할 일 메시지를 입력하면 별도 호출(<code>@puzzle</code>) 없이 Puzzle UI 승인 창에 카드가 자동 생성되고, 오탐 시 PC2가 자동 차단</li>
           <li><strong>승인 피드백 확보</strong>: 사용자의 승인/수정/반려 버튼 클릭이 DB에 기록되어 추후 모델 개선의 골드 데이터로 활용 가능</li>
         </ul>
       </div>

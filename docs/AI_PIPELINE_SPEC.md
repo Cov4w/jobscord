@@ -1,14 +1,14 @@
-# JobsCord AI 파이프라인 구현 계약 v1.5.1
+# Puzzle AI 파이프라인 구현 계약 v1.5.3
 
 ## 1. 문서 개요와 아키텍처 불변 원칙
 
-Phase 2 · WBS 2.6 동결본. [시스템 구성도](SYSTEM_ARCHITECTURE_DIAGRAM.html)는 배포와 신뢰 경계를, [AI 흐름도](AI_AMBIENT_FLOW_DIAGRAM.html)는 같은 시스템 안의 데이터 경로와 음성 실험 조건을 정의한다. [통합 계획](AMBIENT_AGENT_INTEGRATION_PLAN.html)의 비동기 감지·피드백 구조와 요구사항 정의서(doc1_req, BP-02/03), 기능 명세서(doc2_spec, FN-010~027)를 따른다. 구판의 PC1 분류기 표기와 제공자 선택은 이번 배포에서 아래 배치로 통일한다. 배치 기준은 저장소의 jobscord-architecture-workflow다.
+Phase 2 · WBS 2.6 동결본에 2026-12-28 팀 결정을 반영했다. v1.5.3에서 바뀐 곳은 §1 질의 경로, §2.2 proposal·candidate_event_ids, §2.3 채팅 답변, §3 완료 언급, §6 음성 기준이다. JSON 변경은 구현 전에 AI·백엔드 담당의 검토가 필요하다. [시스템 구성도](SYSTEM_ARCHITECTURE_DIAGRAM.html)는 배포와 신뢰 경계를, [AI 흐름도](AI_AMBIENT_FLOW_DIAGRAM.html)는 같은 시스템 안의 데이터 경로와 음성 실험 조건을 정의한다. [통합 계획](AMBIENT_AGENT_INTEGRATION_PLAN.html)의 비동기 감지·피드백 구조와 요구사항 정의서(doc1_req, BP-02/03), 기능 명세서(doc2_spec, FN-010~027)를 따른다. 구판의 PC1 분류기 표기와 제공자 선택은 이번 배포에서 아래 배치로 통일한다. 배치 기준은 저장소의 jobscord-architecture-workflow다.
 
 |경로|입력과 처리|결과|
 |---|---|---|
 |① 기억|.NET RtcServer의 ChatHub와 음성 수신부가 확정 원문 전건을 PostgreSQL 17에 저장하고 중앙 CPU에서 비동기 임베딩|M5 Drop도 검색·보정 가능|
-|② 질의|Puzzle UI의 명시적 호출은 M5 우회, P0 직행|개인 답변과 근거, 선택 공유. 행동 중복 생성 금지|
-|③ 행동|중앙 Docker FastAPI Ambient Service에서 채팅 건별 M5 확정. 음성은 A(발화별 M5)가 기준이며 A+D(채팅 유지, 음성 무음 스킵 10초 배치)는 후보|P1 채팅 승인 대기 또는 음성 초안. 1/8 WBS 3.7에서 §6의 세 조건으로 음성 방식 결정|
+|② 질의|Puzzle UI의 명시적 호출은 M5 우회, P0 직행|AI 창·회의는 개인 답변과 근거, 선택 공유. 채팅 `@puzzle`은 같은 채팅방에 답변. 행동 중복 생성 금지|
+|③ 행동|중앙 Docker FastAPI Ambient Service에서 채팅 건별 M5 확정. 음성은 A(발화별 M5)가 기준이며 A+D(채팅 유지, 음성 무음 스킵 10초 배치)는 후보|P1 채팅 승인 대기 또는 음성 초안. 1/8 WBS 3.7에서 §6의 다섯 조건으로 음성 방식 결정|
 
 - 음성 1.5안에서 PC1은 STT 원문과 비동기 번역 패치를 RtcServer로 보낸다. RtcServer가 UPSERT 커밋 후 SignalR로 전파하고 AI 처리를 비동기로 요청한다.
 - 로컬 PC2는 Stateless 추론과 제안만 수행한다. DB 쓰기, 직접 MCP 호출, 외부 LLM API 자동 폴백을 금지한다.
@@ -63,6 +63,7 @@ RtcServer가 채팅 메시지 ID 또는 음성 구간 ID를 uttr_id로 고정하
   "action_type": "create_event",
   "status": "pending",
   "assignee_id": "UNASSIGNED",
+  "proposal": {"title": "검토 회의", "start": "2027-01-08T05:00:00Z"},
   "rationale": "기존 일정에 같은 회의가 없고 시각을 제안했다.",
   "evidence_quotes": ["검토 회의를 1월 8일 오후 2시에 열자."],
   "version": 1,
@@ -71,6 +72,8 @@ RtcServer가 채팅 메시지 ID 또는 음성 구간 ID를 uttr_id로 고정하
 ```
 
 - source_type ∈ {chat, voice}, action_type ∈ {create_event, update_event, todo, decision, summary, fp_fix}. target_event_id는 update_event(취소 포함)에만 필수인 기존 일정 ID다. assignee_id는 유효한 멤버 ID 또는 UNASSIGNED다.
+- proposal은 화면에 보여 줄 제안값이다. 일정은 title, start, end, all_day, 할 일은 title, due, completed, 결정은 content, 문서는 title, body, 이슈는 title, body만 허용한다. fp_fix는 생략한다. 원문에 없는 값은 추측하지 말고 생략하며 사람이 편집 폼에서 채운다. 카드 하나에는 항목 하나만 담는다.
+- 비슷한 기존 일정이 2건 이상이면 update_event 대신 create_event로 두고 candidate_event_ids[]에 일정 ID를 넣는다. 사람이 대상을 고르기 전에는 승인할 수 없다.
 - source_ids와 evidence_quotes는 같은 길이의 비어 있지 않은 문자열 배열이다. 각 인용은 같은 위치의 원문에 포함돼야 한다. rationale은 판단 근거다. 실행 인자는 별도 편집 폼에서 검증하며 근거 문장을 명령으로 해석하지 않는다.
 - status ∈ {draft, reconciling, pending, approved, rejected, executed}. MainServer가 후보별 ID·버전·작업 키를 발급하고 Ambient가 PC2 입력에 전달한다. 모델은 그대로 반환하며 채팅 pending, 음성 draft, 보정 reconciling만 제안한다. 서버만 상태를 전이한다. 음성 일정은 동일 자료형을 내부적으로 사용하고 승인 카드 목록에서 제외한다.
 
@@ -94,7 +97,7 @@ RtcServer가 채팅 메시지 ID 또는 음성 구간 ID를 uttr_id로 고정하
 }
 ```
 
-answer_stream은 순서대로 이어 붙이는 문자열 조각 배열이다. 서버는 근거 검증 후 request_id별 순서로 전송한다. citations는 위 객체 배열이며 채팅은 meeting_title에 채널 표시명을 쓴다. 배지는 §5를 따른다. 근거 부족이면 true와 빈 인용 배열, 확인 불가 안내만 반환한다. visibility는 private 기본이며 사용자가 공유를 선택하고 수신자별 원문 권한을 재검사한 경우만 shared다.
+answer_stream은 순서대로 이어 붙이는 문자열 조각 배열이다. 서버는 근거 검증 후 request_id별 순서로 전송한다. citations는 위 객체 배열이며 채팅은 meeting_title에 채널 표시명을 쓴다. 배지는 §5를 따른다. 근거 부족이면 true와 빈 인용 배열, 확인 불가 안내만 반환한다. visibility는 private 기본이며 사용자가 공유를 선택하고 수신자별 원문 권한을 재검사한 경우만 shared다. 채팅 `@puzzle` 질문은 처음부터 shared이며, 채팅방 멤버 모두가 볼 수 있는 자료만 검색한다. 개인 일정, 1:1 메시지, 비공개 포트폴리오는 질문한 본인의 것이라도 제외하고 개인 AI 창으로 안내한다.
 
 ### 2.4 MainServer → Docker MCP Server
 
@@ -132,7 +135,7 @@ tool_name은 §3 허용 목록에서 서버가 선택한다. arguments는 승인
 |05|할 일 신규|todo|카드|Draft|없음, 내부 할 일|
 |06|담당자 지정|todo|카드|Draft|없음, 내부 배정|
 |07|마감 변경|todo|카드|Draft|없음, 내부 기한|
-|08|완료 언급|todo|확인 카드|Draft|없음, 내부 완료|
+|08|완료 언급|todo|확인 카드|Draft|없음, 완료 승인 대기로 변경|
 |09|기술 합의|decision|카드|Draft|없음, 결정 기록|
 |10|일정 합의|decision|카드|Draft|없음, 결정 기록|
 |11|역할 합의|decision|카드|Draft|없음, 결정 기록|
@@ -142,7 +145,7 @@ tool_name은 §3 허용 목록에서 서버가 선택한다. arguments는 승인
 |15|공유 자료|summary|자료 카드|Draft|내부 자료실, 문서 선택 시 docs.create|
 |16|구어체 오탐 정정|fp_fix|배지 해제|Draft·미리보기 철회|없음|
 
-세부 동작은 검토 폼에서 명시적으로 선택한다. update_event만으로 삭제를 추론하지 않는다. 일정 합의 기록과 실제 일정 변경은 각각 검토한다. 완료 언급에는 FN-030의 GitHub 자동 체크 예외를 적용하지 않는다.
+세부 동작은 검토 폼에서 명시적으로 선택한다. update_event만으로 삭제를 추론하지 않는다. 일정 합의 기록과 실제 일정 변경은 각각 검토한다. 완료는 AI가 먼저 판단하고 PM이 최종 승인한다. GitHub 커밋·PR, 완료 언급, 담당자의 완료 표시와 결과 파일이 모두 같은 승인 대기로 간다(FN-030).
 
 - M5 기본은 SoftVoting(LR 0.40 + LinearSVC 0.35 + LightGBM 0.25), 자원 절감 M4는 SVD+LightGBM이다. 참조 자료에 확률 임계치가 없어 두 모델 모두 초기 통과 기준을 양성 확률 ≥ 0.50으로 둔다. 모델별 보정 확률과 모델 버전·임계치를 함께 기록한다. 잡담 차단율 83.88%는 임계치가 아니다.
 - 통과 직후 ‘분석 중’ 배지만 표시한다. PC2 검증과 서버의 근거 검사 후에만 카드·일정 점을 노출해 깜빡임을 막는다. fp_fix는 배지를 지우고 미확정 후보만 정정한다.
@@ -156,7 +159,7 @@ Draft → Closing(Barrier) → Reconciling → Pending Approval → Approved →
 2. **Closing**에서 회의 끝내기 클릭 시 신규 입력을 닫고 PC1 STT 강제 Flush(2~3초)를 요청한다. PC1의 최종 구간 목록과 RtcServer의 DB 저장 ACK를 대조한다. 누락 구간은 재전송하고 ACK가 없으면 종료 처리 지연을 알린다. 시간 경과만으로 진행하지 않는다.
 3. **Reconciling** 직전 ACK 완료 범위의 last_uttr_seq를 한 번 고정한다. 번역을 기다리지 않는다. P2가 경계까지 M5 Drop과 초안 없는 발화를 포함한 전체 원문을 순서대로 읽고 누락·중복·번복을 보정한다. 종료 클릭부터 검토 UI 표시까지 60초 SLA에 Flush도 포함한다.
 4. **Pending Approval**에서 음성 일정은 캘린더 수정·삭제·확정으로만, 나머지는 승인 카드로 보낸다. 후착 번역 패치는 승인 전 해당 출처가 걸린 범위만 재보정한다. 입력 버전 일치 시 version+1로 교체하고 수동 수정은 보존한다. 확정·반려 후 응답과 구버전 결과는 폐기한다.
-5. **Approved**는 권한 있는 사용자의 명시적 확정 후 진입한다. 반려는 rejected로 종료하며 실행하지 않는다. 내부 저장 및 필요한 외부 실행 성공 시 **Executed**로 전환한다. 실패 시 approved 상태에서 재시도 현황을 표시한다. PM의 회의 최종 승인 직후 원본 음성을 삭제하고 미승인 시 종료 후 7일에 자동 만료한다. 전사와 음성의 보존 정책은 분리한다.
+5. **Approved**는 워크스페이스 멤버의 명시적 확정 후 진입한다. 반려는 rejected로 종료하며 실행하지 않는다. 내부 저장 및 필요한 외부 실행 성공 시 **Executed**로 전환한다. 실패 시 approved 상태에서 재시도 현황을 표시한다. PM의 회의 최종 승인 직후 원본 음성을 삭제하고 미승인 시 종료 후 7일에 자동 만료한다. 전사와 음성의 보존 정책은 분리한다.
 
 ## 5. L1·L2·L3 조회와 격리
 
@@ -185,11 +188,13 @@ P0 > P1 > P2 순이다. P2 Aging은 15초 대기마다 가장 오래된 보정 �
 
 Backpressure 기본 상한은 대기 64건(마지막 8건은 P0 전용)이다. 동일 작업은 병합하고 초과 P1·보정은 DB 작업 기록에서 용량 회복 후 재개한다. 초과 P0는 혼잡 안내와 재시도 선택을 반환한다. PC2 장애 시 실패 안내를 표시하고 외부 전송 없이 채팅·회의·전사 저장·CPU 감지를 독립 유지한다(NFR-13). 복구 시 미확정 최신 버전만 재개한다.
 
-**1/8 WBS 3.7 Go/No-Go**에서는 동일 녹음·정답 라벨·장비로 A와 A+D를 비교한다. D는 무음 구간을 건너뛰고 10초마다 유효 발화를 묶어 P1에 전달하며 종료 시 잔여분을 즉시 보낸다. 아래 세 기준을 모두 만족할 때만 A+D를 채택한다. 하나라도 미달하거나 측정 불가하면 A를 유지한다.
+**1/8 WBS 3.7 Go/No-Go**에서는 동일 녹음·정답 라벨·장비로 A와 A+D를 비교한다. D는 무음 구간을 건너뛰고 10초마다 유효 발화를 묶어 P1에 전달하며 종료 시 잔여분을 즉시 보낸다. 아래 다섯 기준을 모두 만족할 때만 A+D를 채택한다. 하나라도 미달하거나 측정 불가하면 A를 유지한다.
 
-1. A+D 행동 재현율 TP/(TP+FN) ≥ 95%.
-2. A 대비 GPU 활성 시간 감소율 (A 활성 시간 − A+D 활성 시간)/A 활성 시간 ≥ 20%.
-3. 발화 종료부터 검증된 Draft 또는 미리보기 표시까지 A+D P95 지연 ≤ 15초.
+1. A+D 행동 재현율 TP/(TP+FN) ≥ 95%이고 A 이상.
+2. A 대비 정밀도 하락 ≤ 2%p.
+3. Prefix KV Cache ON 기준, A 대비 GPU 활성 시간 감소율 (A 활성 시간 − A+D 활성 시간)/A 활성 시간 ≥ 20%.
+4. 발화 종료부터 검증된 Draft 또는 미리보기 표시까지 A+D P95 지연 ≤ 15초.
+5. 지속적인 큐 적체 0건.
 
 ## 7. 시스템 프롬프트 템플릿
 
@@ -201,7 +206,8 @@ Backpressure 기본 상한은 대기 64건(마지막 8건은 P0 전용)이다. �
 입력 {events}, {recent_context}, {top15}, {identity_slots}, {timezone}만 사용하라.
 제목 유사도·시각 근접도·참여자 맥락으로 정렬한 기존 활성 일정과 대기 후보 Top-15를
 매번 비교하라. 기존 일정 변경은 update_event와 실제 target_event_id를 반환하라.
-대기 후보 중복은 병합하고 변경 대상이 불명확하면 신규로 꾸미지 말고 검토를 요청하라.
+대기 후보 중복은 병합하고 변경 대상이 불명확하면 candidate_event_ids에 후보를 넣어 검토를 요청하라.
+원문에 있는 값만 proposal에 넣고 항목마다 객체를 하나씩 만들어라.
 겹친 화자·모호한 대명사는 UNASSIGNED로 두라. 잡담이면 fp_fix로 정정하라.
 근거 원문과 ID를 짝지어 §2.2 객체의 JSON 배열만 출력하라. 채팅은 pending,
 음성은 draft다. 서버 발급 슬롯만 사용하고 추출할 근거가 없으면 []를 반환하라.
@@ -214,6 +220,7 @@ Backpressure 기본 상한은 대기 64건(마지막 8건은 P0 전용)이다. �
 Drop된 원문도 읽고 시간순으로 철회·수정·합의를 추적하라. 청크 경계 중복을 병합하고
 누락된 근거를 복원하라. 불명확한 담당자는 UNASSIGNED다. 확정 사실을 만들지 마라.
 일정과 비일정을 별개 항목으로 유지하라. 변경 범위 {scope} 안에서만 제안하라.
+원문에 있는 값만 proposal에 넣고 항목마다 객체를 하나씩 만들어라.
 §2.2의 reconciling 객체 JSON 배열만 출력하라. 근거 없는 항목은 제외하라.
 ```
 
@@ -236,6 +243,6 @@ answer_stream은 확인 불가 안내만 담아라. visibility는 private으로 
 - [ ] **TC-02** FN-014~017 · 번역 선도착·중복·Flush ACK 누락·화자 겹침을 주입한다. 경계 고정, UNASSIGNED, 부분 보정 버전 증가, 확정 후 폐기, 일정 미리보기 분리와 원음 삭제를 확인한다.
 - [ ] **TC-03** FN-018~021/026 · 동시 수정, 중복 승인, 반려, 연동 만료와 응답 유실을 재현한다. 충돌 안내, 피드백 단일 적재, DB 선저장, 외부 중복 실행 0건을 확인한다.
 - [ ] **TC-04** 동일 질문을 다른 워크스페이스·권한으로 반복한다. 캐시·검색·공유 누출 0건, 원문 인용과 상태 순서, 미승인 만료 및 무근거 보류를 확인한다.
-- [ ] **TC-05** NFR-03/13 · P0 폭주와 PC2 단절에서 큐 상한·Aging·대기 안내·독립 운영을 검사한다. 채팅 10초와 종료 60초 SLA, A 대 A+D의 세 지표를 각각 기록한다.
+- [ ] **TC-05** NFR-03/13 · P0 폭주와 PC2 단절에서 큐 상한·Aging·대기 안내·독립 운영을 검사한다. 채팅 10초와 종료 60초 SLA, A 대 A+D의 다섯 지표를 각각 기록한다.
 
 공개 문서·예시·테스트 로그에는 개인 서버 호스트명, IP, Tailscale 주소, 실제 계정명, 인증 키·토큰을 기재하지 않는다. 환경 식별자는 `<pc1-host>`, `<pc2-host>`, `<workspace-id>` 같은 플레이스홀더만 사용한다.

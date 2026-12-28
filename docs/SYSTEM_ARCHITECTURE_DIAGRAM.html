@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>JobsCord System Architecture · 1.5안 + 3경로 Ambient(M5) + L1~L3 메모리 + MCP</title>
+  <title>Puzzle System Architecture · 1.5안 + 3경로 Ambient(M5) + L1~L3 메모리 + MCP</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -94,11 +94,11 @@
 <body>
   <div class="frame">
     <p class="eyebrow">Architecture · Voice 1.5 + 3-Path Ambient (M5) + L1–L3 Memory + Local PC2 + MCP</p>
-    <h1>JobsCord System Architecture</h1>
+    <h1>Puzzle System Architecture</h1>
 
     <div class="diagram-container">
       <svg viewBox="0 0 1160 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="jobscord-arch-title jobscord-arch-desc">
-        <title id="jobscord-arch-title">JobsCord System Architecture (Voice 1.5 + 3-Path Ambient + L1-L3 Memory + MCP)</title>
+        <title id="jobscord-arch-title">Puzzle System Architecture (Voice 1.5 + 3-Path Ambient + L1-L3 Memory + MCP)</title>
         <desc id="jobscord-arch-desc">PC1은 원문과 비동기 번역을 RtcServer로 보낸다. 중앙 Ambient Service는 기억(전건 저장·CPU 임베딩), 행동(M5 게이트), 질의(명시적 호출 우회) 3경로를 분리하고 우선순위 큐(P0~P2)로 로컬 PC2 LLM에 연결한다. 음성 회의는 실시간 초안(Draft) 누적 후 종료 시 전체 전사 보정(Reconciling)을 거쳐 승인 카드로 전환되며, 승인 후 MainServer(MCP Client)가 Docker MCP Server를 멱등 호출해 Google·GitHub 작업을 실행한다.</desc>
         <defs>
           <marker id="arrow" markerWidth="8" markerHeight="6" refX="7" refY="3" orient="auto-start-reverse"><polygon points="0 0, 8 3, 0 6" fill="#4f5d75"/></marker>
@@ -320,11 +320,11 @@
       </div>
       <div class="summary-card">
         <h2>Hybrid Approval + MCP Loop</h2>
-        <p>음성 회의는 <strong>실시간 초안(<code>Draft</code>) 누적 → 종료 시 전체 전사 보정(<code>Reconciling</code>) → 승인 대기</strong>로, 채팅은 즉시 승인 카드로 운영합니다. <code>MainServer(MCP Client)</code>가 버전 검증·<code>ml_gold_labels</code> 기록 후 <code>Docker MCP Server</code>(OAuth 스코프 주입)로 Google·GitHub 작업을 멱등 실행합니다.</p>
+        <p>음성 회의는 <strong>실시간 초안(<code>Draft</code>) 누적 → 종료 시 전체 전사 보정(<code>Reconciling</code>) → 승인 대기</strong>로 운영하되 <strong>회의 일정은 승인 카드가 아니라 캘린더에서 확정</strong>하고, 채팅은 즉시 승인 카드로 운영합니다. <code>MainServer(MCP Client)</code>가 버전 검증·<code>ml_gold_labels</code> 기록 후 <code>Docker MCP Server</code>(OAuth 스코프 주입)로 Google·GitHub 작업을 멱등 실행합니다.</p>
       </div>
       <div class="summary-card">
         <h2>Local PC2 · L1–L3 Memory</h2>
-        <p><code>PC2(2차 정밀 LLM)</code>는 외부 API 자동 폴백 없이 <strong>로컬 단독</strong>으로 실행되며, <strong>우선순위 큐(<code>P0 질의 &gt; P1 Draft &gt; P2 보정·온디맨드 L2</code>)</strong>와 대기 안내 UI로 경합을 완충합니다. 워크스페이스 전체 멤버 대상 <strong>L1·L2·L3(<code>pgvector</code>+키워드)</strong> 과거 회의 기억을 연결하고, 답변은 출처·<code>[초안]/[확정됨]</code> 배지와 함께 개인 우선 표시(선택 공유)합니다.</p>
+        <p><code>PC2(2차 정밀 LLM)</code>는 외부 API 자동 폴백 없이 <strong>로컬 단독</strong>으로 실행되며, <strong>우선순위 큐(<code>P0 질의 &gt; P1 Draft &gt; P2 보정·온디맨드 L2</code>)</strong>와 대기 안내 UI로 경합을 완충합니다. 워크스페이스 전체 멤버 대상 <strong>L1·L2·L3(<code>pgvector</code>+키워드)</strong> 과거 회의 기억을 연결하고, 답변은 출처·<code>[확정됨]/[미승인]/[논의 중]</code> 배지와 함께 개인 우선 표시(선택 공유)합니다.</p>
       </div>
     </div>
   </div>

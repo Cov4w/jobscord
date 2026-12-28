@@ -1,4 +1,4 @@
-# JobsCord Project (가제)
+# Puzzle (구 Jobscord)
 
 > **학습을 주 목표로 시작하여, 최종적으로는 포트폴리오 및 통합 웹 페이지로 발전시켜 나가는 팀 프로젝트입니다.**
 
@@ -7,7 +7,7 @@
 ## 🎯 프로젝트 목표
 
 1. **기술 학습 및 실전 적용**
-   * 기존에 학습한 기술(ASP.NET Core, WPF MVVM, MySQL, REST API)을 실제 프로젝트에 통합 적용합니다.
+   * 기존에 학습한 기술(ASP.NET Core, REST API, PostgreSQL)과 웹 화면을 실제 프로젝트에 통합 적용합니다.
    * 실시간 양방향 통신을 위해 **SignalR**을 새롭게 학습하고 구현합니다.
 2. **단계적 확장 (최종 목표)**
    * 핵심 채팅 기능 구현을 시작으로, 향후 팀원들의 **개인 포트폴리오 및 통합 웹 페이지**로 확장해 나갈 예정입니다.
@@ -20,8 +20,8 @@
 | :--- | :--- | :--- |
 | **Server** | ASP.NET Core, REST API | 사용자 인증, 서버/채널 로직, API 요청 처리 |
 | **Real-time** | SignalR | 실시간 텍스트 채팅, 접속 상태, 알림 전달 |
-| **Client** | WPF (MVVM) | 데스크톱 클라이언트 UI (로그인, 채널, 채팅방 등) |
-| **Database** | MySQL | 회원, 서버, 채널, 메시지, 친구 관계 데이터 저장 |
+| **Client** | HTML, CSS, JavaScript | 웹 화면. MainServer가 제공 (`jobscord-backend/MainServer/wwwroot`) |
+| **Database** | PostgreSQL 17 | 회원, 워크스페이스, 메시지, 일정 등 저장 |
 
 ---
 
