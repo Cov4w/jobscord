@@ -4,7 +4,9 @@
 
 [AI 파이프라인 동결본](AI_PIPELINE_SPEC.md) §2의 JSON, §3의 감지·실행 범위, §4의 종료 순서를 따른다. [구현 완료]는 현재 코드 기준이며 [v1.5.1 구현 예정], [v1.5.2 구현 예정], [v1.5.3 구현 예정]은 신규 경로·전송 규약을 포함한 구현 기준이다. 저장소와 코드 식별자에는 이전 이름 Jobscord가 남아 있다.
 
-**v1.5.3 (2026-12-28)** 팀 결정과 [UI 설계서](UI_SPEC.md) 12장의 부족한 항목을 반영했다. [v1.5.3 구현 예정] 표시는 화면에 필요한 계약 초안이며 구현 전에 백엔드 담당의 검토가 필요하다.
+**v1.5.3 (2026-12-28)** 팀 결정과 화면에 필요한 항목을 반영했다. [v1.5.3 구현 예정] 표시는 계약 초안이며 구현 전에 백엔드 담당의 검토가 필요하다.
+
+**기능의 기준**은 요구사항 정의서, 기능 명세서, WBS다. 세 문서에 근거가 없는 API는 넣지 않는다. 이미 구현했거나 이전 판에 있던 것 중 근거를 확인해야 하는 항목은 §3 끝의 「세 문서에서 근거를 확인할 항목」에 모았다. 화면 규칙은 [UI 설계서](UI_SPEC.md)를 따른다.
 
 |서비스|주소·포트|책임|
 |---|---|---|
@@ -127,12 +129,12 @@
 
 |상태|경로|입력 → 결과|
 |---|---|---|
-|[v1.5.1 구현 예정]|GET W/ai-cards|status?, source_type? → ApprovalCard[], 음성 일정 제외|
-|[v1.5.1 구현 예정]|GET C|→ {card, form, execution_status}|
-|[v1.5.1 구현 예정]|PATCH C|검토자 {expected_version, form} → 수정한 pending 카드, version+1|
-|[v1.5.1 구현 예정]|POST /api/workspaces/{workspaceId}/ai-cards/{cardId}/approve|검토자 {expected_version, form?} → 202 {card, event_id}|
-|[v1.5.1 구현 예정]|POST C/reject|검토자 {expected_version, reason?} → rejected 카드, 실행 없음|
-|[v1.5.1 구현 예정]|POST C/retry|검토자 {expected_version, event_id} → 202 실패 단계 재개|
+|[구현 완료]|GET W/ai-cards|status?, source_type? → ApprovalCard[], 음성 일정 제외|
+|[구현 완료]|GET C|→ {card, form, execution_status}|
+|[구현 완료]|PATCH C|검토자 {expected_version, form} → 수정한 pending 카드, version+1|
+|[구현 완료]|POST /api/workspaces/{workspaceId}/ai-cards/{cardId}/approve|검토자 {expected_version, form?} → 202 {card, event_id, execution_status, result_id, error}. 담당자 미확정 400 UNASSIGNED|
+|[구현 완료]|POST C/reject|검토자 {expected_version, reason?} → rejected 카드, 실행 없음|
+|[구현 완료]|POST C/retry|검토자 {expected_version, event_id} → 202 실패 단계 재개. 응답은 승인과 같음. 외부 실행 결과를 알 수 없으면 409 UNKNOWN_RESULT|
 |[v1.5.1 구현 예정]|GET M/minutes|→ {title, body, version, status}|
 |[v1.5.1 구현 예정]|PATCH M/minutes|검토자 {expected_version, body} → 갱신 회의록|
 |[v1.5.1 구현 예정]|POST M/minutes/approve|PM {expected_version} → 최종 승인 {status, audio_deleted_at}|
@@ -189,43 +191,77 @@
 
 ### v1.5.3 화면 연동 보완
 
-[UI 설계서](UI_SPEC.md) 12장의 B-1~B-11에 대응한다. 변경 요청의 버전 충돌, 멱등 키, 권한 검사는 위와 같다.
+화면에 필요한데 앞의 표에 없던 항목이다. 변경 요청의 버전 충돌, 멱등 키, 권한 검사는 위와 같다.
 
 |상태|경로|권한·입력 → 결과|
 |---|---|---|
 |[v1.5.3 구현 예정]|GET W/ai-cards, GET C|기존 응답에 아래 `view`를 추가|
 |[v1.5.3 구현 예정]|POST C/correct|멤버 {expected_version} → 잡담으로 정정. fp_fix로 기록하고 실행 없이 닫음. 반려와 구분|
-|[v1.5.3 구현 예정]|GET W/decisions|from?, to?, q? → 승인된 결정 {decision_id, content, rationale, source, decided_at}[]|
 |[v1.5.3 구현 예정]|GET W/meetings|state=active\|ended, cursor? → {meeting_id, title, state, started_by, started_at, ended_at?, participant_count, member_count, pending_event_count, minutes_status}[]|
-|[v1.5.3 구현 예정]|GET M/participants|→ {user_id, name, avatar_url, muted}[]|
+|[v1.5.3 구현 예정]|GET M/participants|→ {user_id, name, avatar_url}[]|
 |[v1.5.3 구현 예정]|GET M/transcript|after_seq?, limit? → 확정 자막 VoiceUtteranceEvent[], 늦게 들어온 참가자와 재연결에 사용|
-|[v1.5.3 구현 예정]|PATCH W/meeting-reservations/{reservationId}|예약한 사람 또는 PM {expected_version, title?, start?, end?, attendee_ids?} → 갱신 예약|
-|[v1.5.3 구현 예정]|DELETE W/meeting-reservations/{reservationId}|예약한 사람 또는 PM, 쿼리 expected_version → 204|
 |[v1.5.3 구현 예정]|GET M/minutes, PATCH M/minutes|body 대신 sections {summary, decisions[], todos[]}. 응답에 audio_expires_at 추가|
 |[v1.5.3 구현 예정]|GET W/todos|assignee_id?, status? → {todo_id, title, assignee_id, due?, status, evidence[], result_files[], version}[]. status는 open, completion_pending, done|
 |[v1.5.3 구현 예정]|POST W/todos/{todoId}/completion-requests|담당자 {expected_version, note?, file_ids[]?} → completion_pending. 완료 표시와 결과 파일 게시가 모두 이 경로를 사용|
 |[v1.5.3 구현 예정]|POST W/todos/{todoId}/approve-completion|PM {expected_version} → done, 달성률 재계산|
 |[v1.5.3 구현 예정]|POST W/todos/{todoId}/keep-open|PM {expected_version, reason?} → open|
-|[v1.5.3 구현 예정]|GET /api/me/contact-requests/sent|본인이 보낸 요청 {request_id, status, created_at}[]. 가입 여부는 표시하지 않음|
-|[v1.5.3 구현 예정]|POST /api/me/contact-requests|기존 입력에 message?(200자) 추가|
+|[v1.5.3 구현 예정]|POST /api/me/contact-requests|기존 입력에 message? 추가|
 |[v1.5.3 구현 예정]|GET /api/me/blocks|차단 목록 {user_id, name, avatar_url}[]|
-|[v1.5.3 구현 예정]|POST /api/me/invitations/{invitationId}/reject|수신자 → 팀 초대 거절 204|
-|[v1.5.3 구현 예정]|POST /api/workspaces|기존 입력에 color?, invite_user_ids[]? 추가 → 생성과 동시에 상호 연락처에 초대 발송. 응답 failed_invite_user_ids[], 일부 실패해도 생성은 유지|
-|[v1.5.3 구현 예정]|GET /api/workspaces|각 항목에 my_role, color, status(active 또는 completed) 추가. 완료한 워크스페이스도 포함|
+|[v1.5.3 구현 예정]|POST /api/workspaces|기존 입력에 invite_user_ids[]? 추가 → 생성과 동시에 상호 연락처에 초대 발송. 응답 failed_invite_user_ids[], 일부 실패해도 생성은 유지|
+|[v1.5.3 구현 예정]|GET /api/workspaces|각 항목에 my_role, status(active 또는 completed) 추가. 완료한 워크스페이스도 포함|
 |[v1.5.3 구현 예정]|GET /api/invites/{inviteId}|로그인 불필요 → {workspace_name, status}. status는 valid, expired, revoked, used. 그 밖의 정보는 비공개|
 |[v1.5.3 구현 예정]|GET W/invites|PM → {invite_id, url, expires_at, single_use, status}[]|
 |[v1.5.3 구현 예정]|POST W/invites|기존 입력에 single_use? 추가|
-|[v1.5.3 구현 예정]|GET W/join-requests, GET W/reissue-requests|PM → {request_id, user_id, name, avatar_url, created_at}[]|
-|[v1.5.3 구현 예정]|POST W/join-requests/{requestId}/reject, POST W/reissue-requests/{requestId}/reject|PM → 204|
+|[구현 완료]|GET W/join-requests, GET W/reissue-requests|PM → 대기 중인 요청 {request_id, invite_id, user_id, name, avatar_url}[]|
+|[구현 완료]|POST W/join-requests/{requestId}/reject|PM → 204, 이미 처리한 요청은 409 REQUEST_NOT_PENDING|
 |[v1.5.3 구현 예정]|POST W/reopen|PM → 완료한 워크스페이스를 active로 전환. 완료 상태의 변경 요청은 409 WORKSPACE_COMPLETED(재개와 포트폴리오 반영 제외)|
-|[v1.5.3 구현 예정]|PATCH W/settings|PM {timezone?, color?} → 설정. timezone은 IANA 이름, 기본 Asia/Seoul. GET W/settings는 멤버|
-|[v1.5.3 구현 예정]|PUT W/me/portfolio|기존 입력에 role?, skills[]? 추가. 완료 전에도 활동 기록 반영 가능|
+|[v1.5.3 구현 예정]|PUT W/me/portfolio|기존 입력에 languages[]?, role?, skills[]? 추가. 완료 전에도 활동 기록 반영 가능|
 |[v1.5.3 구현 예정]|GET·PUT /api/me/profile|본인 {name, bio?, skills[], projects[]}|
-|[v1.5.3 구현 예정]|GET /api/me/portfolio/merge-candidates|workspace_id → 개인 프로필로 합칠 수 있는 항목 {item_id, title, type}[]|
 |[v1.5.3 구현 예정]|GET W/resources|q?, type?, from?, to? → 기존 항목에 type, size, uploaded_by, created_at 추가. type은 minutes, summary, file|
 |[v1.5.3 구현 예정]|GET W/resources/{resourceId}/download|멤버 → 파일 스트림|
-|[v1.5.3 구현 예정]|POST W/attachments|멤버 multipart file → 201 {attachment_id, name, size}. 100MB와 실행 파일 제한은 자료실과 같음. SendWorkspaceMessage에 attachment_ids[]로 전달|
-|[v1.5.3 구현 예정]|POST W/translations|{items:[{type, id}], language} → {items:[{type, id, text, status}]}. type은 message, card, todo, goal. 원문·언어별 캐시 재사용|
+|[v1.5.3 구현 예정]|POST W/translations|{items:[{type, id}], language} → {items:[{type, id, text, status}]}. type은 FN-041의 대상(채팅·DM 메시지, 승인 카드, AI 답변, 회의록·대화 요약, 알림, 일정, Todo, 목표, 포트폴리오)이다. 원문·언어별 캐시 재사용|
+
+**세 문서에서 근거를 확인할 항목** 요구사항 정의서, 기능 명세서, WBS에 없거나 다르다. 임의로 고치지 않고 모아 두었다. 팀이 정하면 원문을 먼저 고친 뒤 이 문서에 반영한다. ERD는 테이블 및 관계 설계 명세서 v1.5.4다.
+
+|항목|상태|확인할 것|
+|---|---|---|
+|승인하지 않은 카드의 30일 만료|목록에서 숨김만 구현|WBS 변경 이력(v1.3.1)에 "장기 미승인 만료"만 있다. 30일은 세 문서와 ERD에 없다|
+|PauseMeeting, ResumeMeeting|구현 예정|FN-013에는 시작과 종료만 있다|
+|POST W/archive의 category, GET /api/me/archives의 category|구현 완료|FN-003의 완료 처리와 ERD에 분류가 없다|
+|POST /api/me/portfolio/merge의 item_ids|구현 예정|FN-045는 직접 고르지 않고 자동으로 종합한다|
+|워크스페이스 생성의 repositoryUrl|구현 완료|FN-002의 입력에 없다. FN-038의 연결 대상 저장소(선택)와 ERD `workspaces.repository_url`에는 있다|
+|reissue-requests와 새 링크 24시간|구현 완료|WBS 4.2 비고에 "재발급"만 있다. ERD에 없다|
+|GET /Account/Login/GitHub로 가입·로그인|구현 완료|FN-001은 구글 계정 하나로 가입·로그인한다. FN-038은 설정의 연동 버튼 하나다|
+|POST /Account/Logout|구현 완료|로그아웃 기능이 따로 적혀 있지 않다|
+|/api/me/settings의 llm|구현 완료|FN-042는 PM이 워크스페이스에 등록한다|
+|GET W/ai-config의 PM 제한|구현 완료|FN-042는 다른 멤버도 조회할 수 있다|
+|GET W/dashboard의 upcoming_events, pending_count|구현 예정|FN-029의 출력은 전체 목표, 달성률, 팀원별 Todo다|
+|PUT W/calendar/shared의 PM 제한|구현 예정|FN-026에 누가 지정하는지 없다|
+|일정 취소 자동 감지(event_cancel, 16종의 03)|구현 예정|FN-027은 신규와 수정만 구분한다|
+|audio-chunks(RtcServer가 PC1에 음성 전달)|구현 예정|WBS 5.4는 JWT 확인 뒤 PC1과 WebRTC로 연결하기로 확정했다(12/23)|
+|L3 검색에서 개인 일정 전체 제외(§5)|구현 예정|FN-022는 "타인의" 개인 일정만 제외한다. 본인 개인 일정은 AI 창에서 묻는다|
+|모든 1:1 DM의 AI 제외(§5)|구현 예정|FN-008과 FN-022는 "타인의" DM, 승인 정책은 DM 전체를 제외한다|
+|timezone과 워크스페이스 시간대(§5)|일부 구현|세 문서와 ERD에 시간대 설정이 없다. 현재 Ambient 코드는 UTC로 고정했다|
+|상태와 종류 이름|일부 구현|ERD와 이름이 다르다. 아래 표에 나란히 적었다. 어느 쪽으로 맞출지 정한다|
+|목표의 milestones[]|구현 예정|FN-028에는 "목표 기간/마일스톤"이 있고 ERD `team_goals`에는 시작일과 마감일만 있다|
+|C/reject의 reason, Todo의 note와 reason|일부 구현|FN-018, FN-030과 ERD에 사유나 메모가 없다|
+|Todo 완료 근거의 "완료 언급"|구현 예정|WBS 6.7에만 있고 FN-030에는 없다|
+|Todo 완료 해제 권한(담당자 본인)|구현 예정|FN-030은 "사용자가" 해제한다고만 적었다|
+
+**ERD와 다른 상태 이름** 서버 코드가 이미 쓰는 값이 있어 이 문서에서 임의로 바꾸지 않았다.
+
+|대상|이 문서|ERD v1.5.4|
+|---|---|---|
+|승인 카드|draft, reconciling, pending, approved, rejected, executed|`approval_cards.status` DRAFT, PENDING, APPROVED, REJECTED|
+|외부 실행|synced, pending, failed, not_connected, executed, unknown_result|`external_sync_jobs.status` PENDING, COMPLETED, FAILED|
+|할 일|open, completion_pending, done|`todos.status` TODO, PENDING_APPROVAL, DONE|
+|초대|valid, expired, revoked, used|`workspace_invitations.status` PENDING, ACCEPTED, EXPIRED, CANCELLED|
+|회의|active, ended|`meetings.status` IN_PROGRESS, RECONCILING, ENDED, APPROVED|
+|자료 종류|minutes, summary, file|`documents.doc_type` MEETING_MINUTES, CHAT_SUMMARY. 파일은 `shared_files`|
+
+**아직 API가 없는 기능** DM 첨부파일 올리기와 내려받기(FN-008, 선택), AI 제공자의 키와 접속 주소 등록(FN-042).
+
+**카드 승인의 현재 구현** 상태 변경과 외부 실행 요청까지 구현했다. 할 일, 결정, 내부 요약의 저장(FN-021), 일정의 내부 DB 선저장(FN-026), 미연동 계정 차단(FN-020)은 아직 없다.
 
 **카드 표시 정보** 모델이 낸 카드(§5)와 분리해 MainServer가 만든다.
 
@@ -248,7 +284,7 @@
 - similar_events가 2건 이상이면 사용자가 하나를 고르거나 새 일정을 선택할 때까지 승인은 409 TARGET_REQUIRED다.
 - targets의 connected가 false이면 외부 전용 작업은 승인할 수 없다. 일정은 승인할 수 있고 연결한 뒤 동기화한다.
 
-**일정** `POST W/events`, `PATCH W/events/{eventId}`, `GET W/calendar`에 all_day, attendee_ids[], description을 추가한다. 응답에는 kind(event, meeting, todo)와 sync_status(synced, pending, failed, not_connected)를 넣는다. 회의 일정 후보에는 speaker, quote, unclear_ranges[{start, end}](quote의 글자 위치), change(create, update, cancel)를 넣는다. `POST W/meeting-reservations`에는 attendee_ids[]를 추가한다.
+**일정** `POST W/events`, `PATCH W/events/{eventId}`, `GET W/calendar`에 all_day, attendee_ids[], description을 추가한다. 응답에는 kind(event, meeting, todo)와 sync_status(synced, pending, failed, not_connected)를 넣는다. 회의 일정 후보에는 speaker, quote, change(create, update, cancel)를 넣는다. `POST W/meeting-reservations`에는 attendee_ids[]를 추가한다.
 
 **채팅 `@puzzle`** 멤버가 `@puzzle`로 시작하는 메시지를 보내면 RtcServer가 원문을 저장·전송하고 MainServer에 질문을 넘긴다. 답변은 질문자가 아니라 **채팅방 멤버 모두가 볼 수 있는 자료로만** 만든다. 개인 일정, 1:1 메시지, 비공개 포트폴리오는 검색 전에 제외한다. 개인 일정을 물으면 답하지 않고 `private_scope:true`를 보내 AI 창으로 안내한다. 완성된 답은 발신자 `puzzle_ai`인 채팅 메시지로 저장해 이전 대화에서도 보인다.
 
@@ -281,9 +317,7 @@
 |[v1.5.1 구현 예정]|호출 JoinMeeting(meetingId)|진행 중 회의에 소속 멤버 참가, 고유 참가자 수 ≤ 워크스페이스 인원|
 |[v1.5.1 구현 예정]|호출 PauseMeeting(meetingId), ResumeMeeting(meetingId)|시작자이면서 현재 멤버만 녹음 중단·재개, Draft 유지|
 |[v1.5.1 구현 예정]|호출 EndMeeting(meetingId)|시작자 전용. 시작자 이탈·연결 장애 시 PM이 강제 종료하거나 종료 권한을 인계받는다. Closing 진입 한 번|
-|[v1.5.3 구현 예정]|호출 LeaveMeeting(meetingId)|본인만 나감. 회의는 계속|
-|[v1.5.3 구현 예정]|호출 SendAudio(meetingId, stream)|참가자 마이크의 Opus 청크 스트림. RtcServer가 uttr_id·seq를 발급해 §5 audio-chunks로 PC1에 전달. 일시정지 중에는 폐기|
-|[v1.5.3 구현 예정]|수신 ParticipantChanged(meeting_id, participants[])|입장·퇴장·음소거 통지|
+|[v1.5.3 구현 예정]|수신 ParticipantChanged(meeting_id, participants[])|참여자 접속 상태 통지|
 |[v1.5.3 구현 예정]|수신 RoomAnswerChunk(request_id, message_id, index, text), RoomAnswerCompleted(message)|채팅 `@puzzle` 답변. 해당 워크스페이스 채팅 그룹 전체, 채팅 허브로 전달|
 |[v1.5.3 구현 예정]|수신 PmChanged(workspace_id, user_id)|PM 위임 통지|
 |[v1.5.2 구현 예정]|수신 ContactRequestReceived(request_id)|친구 요청 수신자|
@@ -299,7 +333,7 @@
 |[v1.5.1 구현 예정]|수신 AnswerShared(result)|공유 선택 후 허용된 회의 참가자만 수신|
 |[v1.5.1 구현 예정]|수신 ExecutionChanged(event_id, status, version)|MainServer 실행 결과를 권한 있는 UI에 회신|
 
-회의 전용 이벤트는 회의 허브, 그 밖의 통지는 채팅 허브에서 전달한다. SendAudio는 자막용 전송이다. 참가자끼리 서로의 목소리를 듣는 전송 방식(WebRTC 등)은 아직 정하지 않았다.
+회의 전용 이벤트는 회의 허브, 그 밖의 통지는 채팅 허브에서 전달한다. 음성은 JWT로 권한을 확인한 뒤 PC1과 WebRTC로 연결한다(WBS 5.4, 12/23 확정). 연결 절차의 세부 계약은 아직 없다.
 
 `Draft → Closing → Reconciling → Pending Approval → Approved → Executed`. Draft에서는 승인 버튼을 숨기고 시간 일정은 점, 종일·기간은 띠로 표시한다. Closing은 회의 상태다. §5 경계 보정이 끝나면 Pending Approval에서 음성 일정은 캘린더로만, 나머지는 pending 카드로 보낸다. 명시적 승인 후 저장·필요한 동기화가 모두 성공해야 Executed다.
 
