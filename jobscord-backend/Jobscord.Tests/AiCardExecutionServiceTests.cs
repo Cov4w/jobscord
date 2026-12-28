@@ -1,0 +1,143 @@
+using System.Net;
+using System.Text.Json;
+using MainServer.Models;
+using MainServer.Options;
+using MainServer.Repositories;
+using MainServer.Services;
+using Microsoft.Extensions.Options;
+using Xunit;
+
+namespace Jobscord.Tests;
+
+public class AiCardExecutionServiceTests
+{
+    private readonly UiSupportApisTests.Stub repo = new()
+    {
+        Card = new(Guid.NewGuid(), Guid.NewGuid(), "chat", default, "create_event", "approved", null,
+            JsonSerializer.SerializeToElement(new { title = "Meeting" }), null, default, 2, "event")
+    };
+    private readonly Mcp mcp = new();
+    private readonly Guid user = Guid.NewGuid();
+
+    internal static AiCardExecutionService Service(IAiCardRepository cards, Mcp client) =>
+        new(cards, client, new Users(), Options.Create(new McpServerOptions()));
+
+    private Task<ExecutionOutcome> Execute() => Service(repo, mcp).ExecuteAsync(repo.Card, user, default);
+
+    [Fact]
+    public async Task CreatesEventAndReusesRecordedResult()
+    {
+        var result = await Execute();
+        Assert.Equal("calendar.create", mcp.Request?.ToolName);
+        Assert.Equal("executed", result.Card.status);
+        Assert.Equal("executed", repo.Job?.Status);
+        Assert.Equal("result", repo.Job?.ResultId);
+        Assert.Equal("result", result.ResultId);
+        Assert.Equal("result", (await Execute()).ResultId);
+        Assert.Equal(1, mcp.Calls);
+    }
+
+    [Theory]
+    [InlineData("decision")]
+    [InlineData("summary")]
+    [InlineData("todo")]
+    public async Task InternalOnly(string action)
+    {
+        repo.Card = repo.Card with { action_type = action };
+        Assert.Equal("executed", (await Execute()).Card.status);
+        Assert.Null(repo.Job);
+        Assert.Equal(0, mcp.Calls);
+    }
+
+    [Fact]
+    public async Task LiveIssueUsesActingUsersToken()
+    {
+        repo.Card = repo.Card with { action_type = "todo", proposal = JsonSerializer.SerializeToElement(new { repository_id = 123 }) };
+        var service = new AiCardExecutionService(repo, mcp, new Users(user),
+            Options.Create(new McpServerOptions { ExecutionMode = "live" }));
+        await service.ExecuteAsync(repo.Card, user, default);
+        Assert.Equal("issues.create", mcp.Request?.ToolName);
+        Assert.Equal("token", mcp.Token);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task UnknownResultBlocksRetry(bool timeout)
+    {
+        mcp.Error = timeout ? new TaskCanceledException() : new HttpRequestException("UNKNOWN_RESULT", null, HttpStatusCode.ServiceUnavailable);
+        var result = await Execute();
+        Assert.Equal("approved", result.Card.status);
+        Assert.Equal("unknown_result", repo.Job?.Status);
+        Assert.Equal("UNKNOWN_RESULT", repo.Job?.LastError);
+        Assert.False(result.BlockedUnknownResult);
+        Assert.True((await Execute()).BlockedUnknownResult);
+        Assert.Equal(1, mcp.Calls);
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.BadRequest, "SCOPE_REQUIRED")]
+    [InlineData(HttpStatusCode.BadRequest, "INVALID_ARGUMENTS")]
+    [InlineData(HttpStatusCode.Conflict, "KEY_CONFLICT")]
+    public async Task FailureKeepsApproval(HttpStatusCode status, string code)
+    {
+        mcp.Error = new HttpRequestException(code, null, status);
+        var result = await Execute();
+        Assert.Equal("approved", result.Card.status);
+        Assert.Equal("failed", repo.Job?.Status);
+        Assert.Equal(code, repo.Job?.LastError);
+        Assert.Equal(code, result.ErrorCode);
+    }
+
+    [Theory]
+    [InlineData("todo", "target", "github", "issues.create")]
+    [InlineData("todo", "repository_id", "owner/repo", "issues.create")]
+    [InlineData("summary", "target", "google_docs", "docs.create")]
+    [InlineData("update_event", "operation", "delete", "calendar.delete")]
+    [InlineData("update_event", "operation", "cancel", "calendar.delete")]
+    [InlineData("update_event", "operation", "edit", "calendar.update")]
+    public async Task MockRoutesWithoutTokenLookup(string action, string key, string value, string tool)
+    {
+        var form = JsonSerializer.SerializeToElement(new Dictionary<string, string> { [key] = value });
+        repo.Card = repo.Card with { action_type = action, proposal = form };
+        await Execute();
+        Assert.Equal(tool, mcp.Request?.ToolName);
+        Assert.Null(mcp.Token);
+    }
+
+    internal sealed class Mcp : IMcpClientService
+    {
+        public int Calls;
+        public McpExecuteRequest? Request;
+        public string? Token;
+        public Exception? Error;
+
+        public Task<McpExecuteResponse> ExecuteAsync(McpExecuteRequest request, string? oauthAccessToken, CancellationToken ct)
+        {
+            Calls++;
+            Request = request;
+            Token = oauthAccessToken;
+            if (Error != null) throw Error;
+            return Task.FromResult(new McpExecuteResponse(request.IdempotencyKey, request.CardId, "executed", "result"));
+        }
+    }
+
+    private sealed class Users(Guid? expectedUser = null) : IUserRepository
+    {
+        public Task<Guid> UpsertGitHubUserAsync(long gitHubId, string gitHubUsername, string? name, string? avatarUrl, string? accessToken = null, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<Guid> UpsertGoogleUserAsync(string googleId, string email, string? name, string? avatarUrl, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> LinkGitHubAsync(Guid userId, long gitHubId, string gitHubUsername, string? avatarUrl, string? accessToken, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> UnlinkGitHubAsync(Guid userId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<GitHubLinkStatus> GetGitHubLinkAsync(Guid userId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<string?> GetGitHubAccessTokenAsync(Guid userId, CancellationToken ct = default)
+        {
+            Assert.Equal(expectedUser, userId);
+            return Task.FromResult<string?>("token");
+        }
+        public Task<UserDto?> GetAsync(Guid id, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<UserDto>> GetAllAsync(CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<bool> DeleteAccountAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<UserSettings?> SettingsAsync(Guid userId, SettingsPatch? patch, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> RevokeVaultAsync(Guid userId, string provider, CancellationToken ct) => throw new NotSupportedException();
+    }
+}
