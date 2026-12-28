@@ -1,6 +1,6 @@
 # Git Flow 실전 명령어 치트시트
 
-Discord Clone 프로젝트(ASP.NET Core + SignalR + WPF MVVM)의 원활한 협업을 위한 Git Flow 작업 가이드입니다.
+Puzzle 프로젝트(ASP.NET Core + SignalR + 웹 화면)의 원활한 협업을 위한 Git Flow 작업 가이드입니다.
 
 ---
 
@@ -11,7 +11,7 @@ Discord Clone 프로젝트(ASP.NET Core + SignalR + WPF MVVM)의 원활한 협�
 | `main` | - | 최종 배포 및 시연용 안정 버전 (**직접 푸시 금지**) |
 | `develop` | `main` | **기본(Default) 브랜치.** 모든 기능이 통합되는 개발 기준점 (**직접 푸시 금지**) |
 | `feat/server-*` | `develop` → `develop` | 백엔드 기능 개발 (`feat/server-signalr-hub`, `feat/server-stt`) |
-| `feat/client-*` | `develop` → `develop` | WPF UI / MVVM 기능 개발 (`feat/client-chat-ui`, `feat/client-login`) |
+| `feat/client-*` | `develop` → `develop` | 웹 화면 개발 (`feat/client-chat-ui`, `feat/client-login`) |
 | `feat/shared-*` | `develop` → `develop` | 공통 DTO / 모델 수정 (`feat/shared-message-dto`) |
 | `fix/*` | `develop` → `develop` | 개발 중 발견된 버그 수정 (`fix/client-scroll-bug`) |
 

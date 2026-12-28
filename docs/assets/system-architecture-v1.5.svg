@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="1160" height="584" viewBox="0 0 1160 584" xmlns="http://www.w3.org/2000/svg" role="img" aria-labelledby="jobscord-arch-title jobscord-arch-desc" id="SYSTEM_ARCHITECTURE_DIAGRAM-root">
-        <title id="jobscord-arch-title">JobsCord System Architecture (Voice 1.5 + 3-Path Ambient + L1-L3 Memory + MCP)</title>
+        <title id="jobscord-arch-title">Puzzle System Architecture (Voice 1.5 + 3-Path Ambient + L1-L3 Memory + MCP)</title>
         <desc id="jobscord-arch-desc">PC1은 원문과 비동기 번역을 RtcServer로 보낸다. 중앙 Ambient Service는 기억(전건 저장·CPU 임베딩), 행동(M5 게이트), 질의(명시적 호출 우회) 3경로를 분리하고 우선순위 큐(P0~P2)로 로컬 PC2 LLM에 연결한다. 음성 회의는 실시간 초안(Draft) 누적 후 종료 시 전체 전사 보정(Reconciling)을 거쳐 승인 카드로 전환되며, 승인 후 MainServer(MCP Client)가 Docker MCP Server를 멱등 호출해 Google·GitHub 작업을 실행한다.</desc>
         <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');

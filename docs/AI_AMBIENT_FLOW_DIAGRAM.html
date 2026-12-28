@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>JobsCord · 엠비언트 에이전트 v1.5.1</title>
+  <title>Puzzle · 엠비언트 에이전트 v1.5.1</title>
   <link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Geist:wght@400;500;600&family=Geist+Mono:wght@400;500;600&family=Noto+Serif:ital@0;1&family=Noto+Sans+KR:wght@400;500;600&family=Noto+Serif+KR:wght@400&family=Noto+Sans+TC:wght@400;500;600&family=Noto+Serif+TC:wght@400&display=swap" rel="stylesheet">
   <style>
     *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
@@ -45,12 +45,12 @@ article p+p{margin-top:8px}
 @media(max-width:880px){section{grid-template-columns:1fr}}
 </style></head>
 <body><main>
-<header><small>JOBSCORD　 /　 AI ARCHITECTURE　 ·　 V1.5.1</small>
+<header><small>PUZZLE　 /　 AI ARCHITECTURE　 ·　 V1.5.1</small>
 <h1>엠비언트 에이전트의 세 경로</h1>
 <p>채팅과 회의는 모두 기억합니다. 직접 묻는 질문은 바로 처리하고, 외부 작업은 사용자가 승인한 뒤에만 실행합니다.</p></header>
 <figure>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="AI_AMBIENT_FLOW_DIAGRAM-title AI_AMBIENT_FLOW_DIAGRAM-desc">
-<title id="AI_AMBIENT_FLOW_DIAGRAM-title">JobsCord 엠비언트 에이전트의 세 경로</title>
+<title id="AI_AMBIENT_FLOW_DIAGRAM-title">Puzzle 엠비언트 에이전트의 세 경로</title>
 <desc id="AI_AMBIENT_FLOW_DIAGRAM-desc">채팅과 음성을 전건 저장하고 행동 후보만 선별하며, 직접 질의는 M5를 우회해 PC2에서 처리하고 승인된 제안만 MainServer가 MCP로 실행한다.</desc>
 <defs>
 <marker id="flow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#4f5d75"/></marker>
@@ -84,7 +84,7 @@ article p+p{margin-top:8px}
 <rect x="100" y="112" width="40" height="16" rx="2" fill="#4f5d75"/>
 <text x="120" y="123" text-anchor="middle" style="fill:white">IN</text>
 <text class="name" x="100" y="156">명시적 질의 (P0)</text>
-<text class="sub" x="100" y="180">AI에게 묻기 · @JobsCord</text>
+<text class="sub" x="100" y="180">AI에게 묻기 · @puzzle</text>
 </g>
 <g>
 <rect x="80" y="292" width="240" height="112" rx="6" fill="#e4e6e8" stroke="#5a6580"/>
@@ -158,7 +158,7 @@ article p+p{margin-top:8px}
 <p><strong>③ 행동</strong>　M5가 제외한 메시지도 기억과 질의에 사용할 수 있습니다.</p></article>
 <article><h2>Channel Split (A+D)</h2>
 <p><strong>채팅 확정</strong>　중앙 Docker Ambient Service에서 M5가 즉시 분류합니다. 처리 시간은 4.53ms, VRAM 사용량은 0GB입니다.</p>
-<p><strong>음성 검증</strong>　무음은 건너뛰고 10초씩 묶어 처리합니다. 1/8 WBS 3.7에서 재현율 95% 이상, GPU 활성 시간 20% 이상 감소, P95 지연 15초 이하를 모두 충족하면 도입합니다.</p></article>
+<p><strong>음성 검증</strong>　무음은 건너뛰고 10초씩 묶어 처리합니다. 1/8 WBS 3.7에서 재현율 95% 이상, 정밀도 하락 2%p 이하, GPU 활성 시간 20% 이상 감소, P95 지연 15초 이하, 큐 적체 0건을 모두 충족하면 도입합니다.</p></article>
 <article><h2>Stateless Local PC2 + MCP</h2>
 <p>8GB 단일 GPU에서 외부 메모리로 매번 문맥을 조립해 일반 LLM 수준의 대화 흐름을 유지합니다. PC2는 작업을 제안만 합니다.</p>
 <p>승인 응답을 받은 MainServer(MCP Client)가 OAuth 권한 범위를 확인하고 잠금을 획득합니다. Docker MCP Server에 해당 범위를 주입해 Google·GitHub 작업을 중복 없이 실행합니다.</p></article>

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg width="1280" height="720" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="AI_AMBIENT_FLOW_DIAGRAM-title AI_AMBIENT_FLOW_DIAGRAM-desc" id="AI_AMBIENT_FLOW_DIAGRAM-root">
-<title id="AI_AMBIENT_FLOW_DIAGRAM-title">JobsCord 엠비언트 에이전트의 세 경로</title>
+<title id="AI_AMBIENT_FLOW_DIAGRAM-title">Puzzle 엠비언트 에이전트의 세 경로</title>
 <desc id="AI_AMBIENT_FLOW_DIAGRAM-desc">채팅과 음성을 전건 저장하고 행동 후보만 선별하며, 직접 질의는 M5를 우회해 PC2에서 처리하고 승인된 제안만 MainServer가 MCP로 실행한다.</desc>
 <defs>
       <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
@@ -61,7 +61,7 @@
 <rect x="100" y="112" width="40" height="16" rx="2" fill="#4f5d75"/>
 <text x="120" y="123" text-anchor="middle" style="fill:white">IN</text>
 <text class="name" x="100" y="156">명시적 질의 (P0)</text>
-<text class="sub" x="100" y="180">AI에게 묻기 · @JobsCord</text>
+<text class="sub" x="100" y="180">AI에게 묻기 · @puzzle</text>
 </g>
 <g>
 <rect x="80" y="292" width="240" height="112" rx="6" fill="#e4e6e8" stroke="#5a6580"/>
