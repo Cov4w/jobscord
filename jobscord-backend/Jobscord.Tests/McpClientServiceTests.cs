@@ -81,4 +81,14 @@ public class McpClientServiceTests
         Assert.Equal(status, error.StatusCode);
         Assert.Equal(code, error.Message);
     }
+
+    [Fact]
+    public async Task RejectsMismatchedResponse()
+    {
+        var client = Client(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent("""{"event_id":"other","card_id":"card","status":"executed","result_id":"r"}""")
+        });
+        await Assert.ThrowsAsync<JsonException>(() => client.ExecuteAsync(Request("issues.create")));
+    }
 }

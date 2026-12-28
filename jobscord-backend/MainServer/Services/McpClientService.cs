@@ -44,7 +44,13 @@ public sealed class McpClientService(HttpClient http, IOptions<McpServerOptions>
         if (response.StatusCode == HttpStatusCode.Conflict)
             throw new HttpRequestException("KEY_CONFLICT", null, response.StatusCode);
         response.EnsureSuccessStatusCode();
-        return await response.Content.ReadFromJsonAsync<McpExecuteResponse>(ct)
+        var result = await response.Content.ReadFromJsonAsync<McpExecuteResponse>(ct)
             ?? throw new JsonException();
+        if (result.EventId != request.IdempotencyKey
+            || result.CardId != request.CardId
+            || result.Status != "executed"
+            || string.IsNullOrWhiteSpace(result.ResultId))
+            throw new JsonException("INVALID_MCP_RESPONSE");
+        return result;
     }
 }

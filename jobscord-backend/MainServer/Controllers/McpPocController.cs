@@ -2,25 +2,35 @@ using System.Net;
 using System.Text.Json;
 using Jobscord.Shared.Security;
 using MainServer.Models;
+using MainServer.Options;
 using MainServer.Repositories;
 using MainServer.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 
 namespace MainServer.Controllers;
 
 [ApiController]
 [Route("api/mcp/poc")]
 [Authorize]
-public sealed class McpPocController(IMcpClientService client, IUserRepository users) : ControllerBase
+public sealed class McpPocController(
+    IMcpClientService client,
+    IUserRepository users,
+    IHostEnvironment env,
+    IOptions<McpServerOptions> mcpOptions) : ControllerBase
 {
     [HttpPost("execute")]
     public async Task<IActionResult> Execute(McpPocExecuteRequest request, CancellationToken ct)
     {
+        if (!env.IsDevelopment())
+            return NotFound();
+
         if (request.AssigneeId == "UNASSIGNED")
             return BadRequest(new { error = "UNASSIGNED" });
 
-        var token = request.ToolName == "issues.create"
+        var token = string.Equals(mcpOptions.Value.ExecutionMode, "live", StringComparison.OrdinalIgnoreCase)
+            && request.ToolName == "issues.create"
             ? await users.GetGitHubAccessTokenAsync(User.GetRequiredUserId(), ct)
             : null;
         try
