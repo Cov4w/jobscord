@@ -230,6 +230,36 @@ public sealed class UserRepository(NpgsqlDataSource dataSource, ITokenCipher cip
         return (await conn.QueryAsync<UserDto>(cmd)).AsList();
     }
 
+    // DM·발신자 표시 대상: Google 계정 + 본인 또는 같은 워크스페이스 멤버만 노출
+    // shortcut: workspace co-members only until WBS 4.4 contacts table is added
+    public async Task<IReadOnlyList<UserDto>> GetVisibleAsync(Guid currentUserId, CancellationToken ct = default)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        const string sql = """
+            SELECT u.id AS Id,
+                   COALESCE(u.email, u.google_id, '') AS Login,
+                   u.display_name AS Name,
+                   COALESCE(u.avatar_url, u.github_avatar_url) AS AvatarUrl
+            FROM users u
+            WHERE u.deleted_at IS NULL
+              AND u.google_id IS NOT NULL
+              AND (
+                  u.id = @CurrentUserId
+                  OR EXISTS (
+                      SELECT 1
+                      FROM workspace_members m1
+                      JOIN workspace_members m2 ON m1.workspace_id = m2.workspace_id
+                      WHERE m1.user_id = @CurrentUserId
+                        AND m2.user_id = u.id
+                  )
+              )
+            ORDER BY COALESCE(u.email, u.google_id, '');
+            """;
+
+        var cmd = new CommandDefinition(sql, new { CurrentUserId = currentUserId }, cancellationToken: ct);
+        return (await conn.QueryAsync<UserDto>(cmd)).AsList();
+    }
+
     public async Task<UserSettings?> SettingsAsync(Guid userId, SettingsPatch? patch, CancellationToken ct)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
