@@ -58,10 +58,53 @@ public sealed class AiCardRepository(NpgsqlDataSource source) : IAiCardRepositor
 
     public Task<ApprovalCard?> RetryAsync(Guid workspaceId, Guid cardId, RetryCard request, CancellationToken ct) =>
         WriteAsync("""
-            UPDATE approval_cards SET execution_status = 'queued', updated_at = now()
+            UPDATE approval_cards SET execution_status = CASE WHEN execution_status = 'failed' THEN 'queued' ELSE execution_status END,
+                updated_at = now()
             WHERE workspace_id = @workspaceId AND id = @cardId AND status = 'approved'
+              AND execution_status IN ('failed', 'unknown_result')
               AND version = @expected_version AND idempotency_key = @event_id
             """, new { workspaceId, cardId, request.expected_version, request.event_id }, ct);
+
+    private const string Job = """
+        idempotency_key AS IdempotencyKey, tool_name AS ToolName, status, retry_count AS RetryCount,
+        result_id AS ResultId, last_error AS LastError
+        """;
+
+    public async Task<SyncJob?> GetSyncJobAsync(Guid workspaceId, string idempotencyKey, CancellationToken ct)
+    {
+        await using var conn = await source.OpenConnectionAsync(ct);
+        return await conn.QuerySingleOrDefaultAsync<SyncJob>(new CommandDefinition($"""
+            SELECT {Job} FROM external_sync_jobs WHERE workspace_id = @workspaceId AND idempotency_key = @idempotencyKey
+            """, new { workspaceId, idempotencyKey }, cancellationToken: ct));
+    }
+
+    public async Task<SyncJob> UpsertSyncJobAsync(Guid workspaceId, Guid cardId, string toolName, string idempotencyKey, CancellationToken ct)
+    {
+        await using var conn = await source.OpenConnectionAsync(ct);
+        return await conn.QuerySingleAsync<SyncJob>(new CommandDefinition($"""
+            INSERT INTO external_sync_jobs AS j (workspace_id, approval_card_id, tool_name, idempotency_key)
+            VALUES (@workspaceId, @cardId, @toolName, @idempotencyKey)
+            ON CONFLICT (idempotency_key) DO UPDATE SET retry_count = j.retry_count + CASE WHEN j.status = 'failed' THEN 1 ELSE 0 END
+            WHERE j.workspace_id = @workspaceId AND j.approval_card_id = @cardId
+            RETURNING {Job}
+            """, new { workspaceId, cardId, toolName, idempotencyKey }, cancellationToken: ct));
+    }
+
+    public Task<ApprovalCard?> RecordExecutionResultAsync(Guid workspaceId, Guid cardId, string idempotencyKey,
+        string jobStatus, string? resultId, string? lastError, CancellationToken ct) =>
+        WriteAsync("""
+            WITH recorded AS (
+                UPDATE external_sync_jobs SET status = @jobStatus, result_id = @resultId, last_error = @lastError, updated_at = now()
+                WHERE workspace_id = @workspaceId AND approval_card_id = @cardId AND idempotency_key = @idempotencyKey
+                  AND status IN ('queued', 'failed')
+                RETURNING approval_card_id
+            )
+            UPDATE approval_cards SET status = CASE WHEN @jobStatus = 'executed' THEN 'executed' ELSE 'approved' END,
+                execution_status = @jobStatus, updated_at = now()
+            WHERE workspace_id = @workspaceId AND id = @cardId AND idempotency_key = @idempotencyKey AND status = 'approved'
+              AND (EXISTS (SELECT FROM recorded) OR NOT EXISTS (
+                  SELECT FROM external_sync_jobs WHERE idempotency_key = @idempotencyKey))
+            """, new { workspaceId, cardId, idempotencyKey, jobStatus, resultId, lastError }, ct);
 
     private async Task<ApprovalCard?> WriteAsync(string sql, object args, CancellationToken ct)
     {

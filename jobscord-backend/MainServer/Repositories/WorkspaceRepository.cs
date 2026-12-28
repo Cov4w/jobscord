@@ -228,7 +228,7 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
             WITH candidate AS (
                 SELECT u.id FROM workspace_join_requests r JOIN workspace_invites i ON i.id = r.invite_id
                 JOIN users u ON u.id = r.user_id
-                WHERE r.id = @requestId AND i.workspace_id = @workspaceId AND r.approved_at IS NULL
+                WHERE r.id = @requestId AND i.workspace_id = @workspaceId AND r.approved_at IS NULL AND r.rejected_at IS NULL
                   AND i.cancelled_at IS NULL AND i.expires_at > clock_timestamp() AND u.deleted_at IS NULL
                 FOR SHARE OF u SKIP LOCKED
             ), joined AS (

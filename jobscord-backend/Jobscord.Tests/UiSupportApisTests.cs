@@ -21,7 +21,7 @@ public class UiSupportApisTests
     {
         var context = MeControllerTests.Context(Guid.NewGuid());
         joins = new(repo, repo) { ControllerContext = context };
-        cards = new(repo, repo) { ControllerContext = context };
+        cards = new(repo, repo, AiCardExecutionServiceTests.Service(repo, new())) { ControllerContext = context };
         repo.Card = new(id, workspace, "chat", JsonSerializer.SerializeToElement(Array.Empty<string>()),
             "create_event", "pending", "user", Form, null, JsonSerializer.SerializeToElement(Array.Empty<string>()), 1, "event");
     }
@@ -130,8 +130,31 @@ public class UiSupportApisTests
         Assert.IsType<AcceptedResult>(await cards.Retry(workspace, id, new(1, "event"), default));
     }
 
-    private sealed class Stub : IWorkspaceRepository, IWorkspaceMembershipRepository, IJoinRequestRepository, IAiCardRepository
+    [Fact]
+    public async Task RetryBlocksUnknownResult()
     {
+        repo.Card = repo.Card with { status = "approved" };
+        repo.Job = new("event", "calendar.create", "unknown_result", 0, null, "UNKNOWN_RESULT");
+        Conflict(await cards.Retry(workspace, id, new(1, "event"), default), "UNKNOWN_RESULT");
+    }
+
+    internal sealed class Stub : IWorkspaceRepository, IWorkspaceMembershipRepository, IJoinRequestRepository, IAiCardRepository
+    {
+        public SyncJob? Job;
+        public Task<SyncJob?> GetSyncJobAsync(Guid workspaceId, string idempotencyKey, CancellationToken ct) =>
+            Task.FromResult(Job);
+
+        public Task<SyncJob> UpsertSyncJobAsync(Guid workspaceId, Guid cardId, string toolName, string idempotencyKey, CancellationToken ct) =>
+            Task.FromResult(Job ??= new(idempotencyKey, toolName, "queued", 0, null, null));
+
+        public Task<ApprovalCard?> RecordExecutionResultAsync(Guid workspaceId, Guid cardId, string idempotencyKey,
+            string jobStatus, string? resultId, string? lastError, CancellationToken ct)
+        {
+            if (Job != null) Job = Job with { Status = jobStatus, ResultId = resultId, LastError = lastError };
+            if (jobStatus == "executed") Card = Card with { status = "executed" };
+            return Task.FromResult<ApprovalCard?>(Card);
+        }
+
         public bool Member = true, Pm = true, Reissue;
         private bool pending = true;
         public ApprovalCard Card = null!;

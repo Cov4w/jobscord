@@ -3,13 +3,15 @@ using Jobscord.Shared.Repositories;
 using Jobscord.Shared.Security;
 using MainServer.Models;
 using MainServer.Repositories;
+using MainServer.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace MainServer.Controllers;
 
 [ApiController, Authorize, Route("api/workspaces/{workspaceId:guid}/ai-cards")]
-public sealed class AiCardsController(IWorkspaceMembershipRepository members, IAiCardRepository cards) : ControllerBase
+public sealed class AiCardsController(IWorkspaceMembershipRepository members, IAiCardRepository cards,
+    IAiCardExecutionService execution) : ControllerBase
 {
     private Task<bool> IsMember(Guid workspaceId, CancellationToken ct) =>
         members.IsMemberAsync(workspaceId, User.GetRequiredUserId(), ct);
@@ -58,7 +60,7 @@ public sealed class AiCardsController(IWorkspaceMembershipRepository members, IA
             assignee = "UNASSIGNED";
         if (assignee == "UNASSIGNED") return BadRequest(new { error = "UNASSIGNED" });
         var card = await cards.UpdateAsync(workspaceId, cardId, request, true, ct);
-        return card is null ? VersionConflict() : Accepted(new { card, event_id = card.IdempotencyKey });
+        return card is null ? VersionConflict() : await Execute(card, ct);
     }
 
     [HttpPost("{cardId:guid}/reject"), Mutation]
@@ -74,6 +76,17 @@ public sealed class AiCardsController(IWorkspaceMembershipRepository members, IA
     {
         if (!await IsMember(workspaceId, ct)) return Forbid();
         var card = await cards.RetryAsync(workspaceId, cardId, request, ct);
-        return card is null ? VersionConflict() : Accepted(new { card, event_id = card.IdempotencyKey });
+        return card is null ? VersionConflict() : await Execute(card, ct, retry: true);
+    }
+
+    private async Task<IActionResult> Execute(ApprovalCard card, CancellationToken ct, bool retry = false)
+    {
+        var outcome = await execution.ExecuteAsync(card, User.GetRequiredUserId(), ct);
+        if (retry && outcome.BlockedUnknownResult) return Conflict(new { error = "UNKNOWN_RESULT" });
+        return Accepted(new
+        {
+            card = outcome.Card, event_id = outcome.Card.IdempotencyKey,
+            execution_status = outcome.ExecutionStatus, result_id = outcome.ResultId, error = outcome.ErrorCode
+        });
     }
 }
