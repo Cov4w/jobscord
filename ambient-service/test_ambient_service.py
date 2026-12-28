@@ -1,0 +1,209 @@
+import json
+import os
+import secrets
+import unittest
+from http.client import HTTPConnection
+from threading import Thread
+from unittest.mock import patch
+
+from gate import VoiceBatchBuffer
+from memory import InMemoryStore, build_prefix_cache_key
+from queue_manager import PriorityQueueManager
+from server import AmbientServer
+
+
+def event(n=1, text="점심 메뉴", ws="w", **extra):
+    return dict(workspace_id=ws, uttr_id=str(n), seq=n, raw_text=text, speaker_id="s",
+                timestamp="2026-12-01T01:00:00Z", lang="ko", is_final=True) | extra
+
+
+class CoreTests(unittest.TestCase):
+    def test_isolation_and_ranges(self):
+        store = InMemoryStore()
+        for ws in ("w", "other"):
+            for i in range(30, 0, -1):
+                store.save_utterance(event(i, ws=ws, meeting_id="m"))
+            store.save_l2_summary(ws, "m", 1, 5, ws)
+        with self.assertRaises(ValueError):
+            store.save_utterance(event(31, source_type="dm"))
+        for rows, count in [(store.get_l1("w", "m"), 25),
+                            (store.get_l2_originals("w", "m", 2, 5), 4),
+                            (store.search_l3("w", "점심", "v"), 10),
+                            (store.get_range_until("w", "m", 10), 10)]:
+            self.assertEqual(len(rows), count)
+            self.assertEqual({r["workspace_id"] for r in rows}, {"w"})
+        self.assertEqual([r["seq"] for r in store.get_l1("w")], list(range(6, 31)))
+        self.assertEqual(store.get_l2_originals("other", "missing", 1, 5), [])
+
+    def test_rrf(self):
+        vectors = {"q": [1, 0], "q q": [0, 1], "q x": [1, 1], "x": [1, 0]}
+        store = InMemoryStore(vectors.__getitem__)
+        store.save_utterance(event(ws="other"))
+        for i, text in enumerate(("q q", "q x", "x"), 1):
+            store.save_utterance(event(i, text))
+        hits = store.search_l3("w", "q", "v")
+        self.assertEqual(hits[0]["raw_text"], "q x")
+        self.assertEqual(len({r["uttr_id"] for r in hits}), len(hits))
+        self.assertEqual(len(hits), 3)
+
+    def test_priority_fifo_and_aging(self):
+        now = 0
+        q = PriorityQueueManager(lambda: now)
+        for p in ("P2", "P1", "P0"):
+            for i in range(2):
+                q.enqueue(p, p + str(i))
+        now = 14.99
+        self.assertEqual(q.dequeue()["payload"], "P00")
+        now = 15
+        self.assertEqual([q.dequeue()["payload"] for _ in range(5)],
+                         ["P20", "P01", "P10", "P11", "P21"])
+        self.assertIsNone(q.dequeue())
+
+    def test_capacity_and_dedup(self):
+        q = PriorityQueueManager()
+        for i in range(56):
+            self.assertTrue(q.enqueue("P1", i, i))
+        self.assertTrue(q.enqueue("P1", 0, 0))
+        for p in ("P1", "P2"):
+            self.assertFalse(q.enqueue(p, {}))
+        for i in range(8):
+            self.assertTrue(q.enqueue("P0", i))
+        self.assertFalse(q.enqueue("P0", {}))
+        self.assertEqual(sum(q.dequeue() is not None for _ in range(65)), 64)
+
+
+class HttpTests(unittest.TestCase):
+    def setUp(self):
+        self.secret = secrets.token_hex()
+        env = patch.dict(os.environ, AMBIENT_INTERNAL_SECRET=self.secret, VOICE_GATE_MODE="A")
+        env.start()
+        self.addCleanup(env.stop)
+        self.app = AmbientServer(("127.0.0.1", 0))
+        self.addCleanup(self.app.server_close)
+        thread = Thread(target=self.app.serve_forever, args=(0.01,))
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(self.app.shutdown)
+        self.pop = self.app.queue.dequeue
+
+    def request(self, path, data=None, status=202, **headers):
+        conn = HTTPConnection(*self.app.server_address, timeout=3)
+        headers.setdefault("X-Internal-Secret", self.secret)
+        try:
+            if data is None:
+                conn.request("GET", path)
+            else:
+                conn.request("POST", "/internal/" + path, json.dumps(data), headers)
+            response = conn.getresponse()
+            body = json.load(response)
+            self.assertEqual(response.status, status, body)
+            if "X-Prefix-Cache-Key" in body:
+                self.assertEqual(response.getheader("X-Prefix-Cache-Key"), body["X-Prefix-Cache-Key"])
+            return body
+        finally:
+            conn.close()
+
+    def test_auth_and_dm(self):
+        self.assertEqual(self.request("/health", status=200), {"status": "ok", "service": "ambient_service"})
+        for secret in ("", "wrong"):
+            self.request("events/chat", event(), 401, **{"X-Internal-Secret": secret})
+        with patch.dict(os.environ, AMBIENT_INTERNAL_SECRET=""):
+            self.request("events/chat", event(), 401)
+        for path in ("events/chat", "events/voice"):
+            result = self.request(path, event(source_type="dm"), 400)
+            self.assertEqual(result["error"], "DM_EXCLUDED_FROM_AI")
+        self.assertEqual(self.app.store.get_l1("w"), [])
+
+    def test_drop_and_final(self):
+        post = "events/chat"
+        self.request(post, event(seq=True), 400)
+        self.request(post, event(is_final=False))
+        self.assertFalse(self.app.store.get_l1("w"))
+        self.assertFalse(self.request(post, event())["dispatched"])
+        self.request(post, event(text="회의", is_final=False))
+        self.request(post, event(text="회의"), 409)
+        self.request(post, event(translated_text="lunch"))
+        rows = self.app.store.get_l1("w")
+        self.assertEqual(rows, [event(translated_text="lunch")])
+        self.assertEqual(self.app.store.search_l3("w", "점심", "v"), rows)
+        self.assertIsNone(self.pop())
+        self.assertTrue(self.request(post, event(2, "회의"))["dispatched"])
+        self.assertEqual(self.pop()["priority"], "P1")
+        self.request(post, event(2, "회의"))
+        self.assertIsNone(self.pop())
+
+    def test_questions(self):
+        body = dict(workspace_id="w", request_id="r", question="@JobsCord 점심")
+        for headers in ({"X-Viewer-Id": "v"}, {"X-Acl-Version": "1"}):
+            self.request("questions", body, 400, **headers)
+        self.app.gate.should_dispatch = lambda _: self.fail("M5")
+        keys = set()
+        for ws, viewer, acl in (("w", "v", "1"), ("z", "v", "1"), ("w", "u", "1"), ("w", "v", "2")):
+            result = self.request("questions", body | {"workspace_id": ws},
+                                  **{"X-Viewer-Id": viewer, "X-Acl-Version": acl})
+            keys.add(result["X-Prefix-Cache-Key"])
+            job = self.pop()
+            self.assertEqual(job["priority"], "P0")
+            self.assertTrue({"L1", "L2_originals", "L3"} <= job["payload"].keys())
+        self.assertEqual(len(keys), 4)
+        self.assertEqual(build_prefix_cache_key("w", "v", "1", "m", "abc"),
+                         "ws:w:viewer:v:acl:1:model:m:prefix:ba7816bf8f01cfea")
+
+    def test_l2_context_and_chunk_resume(self):
+        for n in range(1, 28):
+            self.app.store.save_utterance(event(n, meeting_id="m"))
+        self.app.store.save_l2_summary("w", "m", 1, 2, "메뉴 논의")
+        scope = dict(workspace_id="w", meeting_id="m")
+        self.request("questions", dict(scope, request_id="r", question="메뉴"),
+                     **{"X-Viewer-Id": "v", "X-Acl-Version": "1"})
+        context = self.pop()["payload"]
+        self.assertEqual([r["seq"] for r in context["L2_originals"]], [1, 2])
+        self.assertEqual(context["L1"][0]["seq"], 3)
+        for i in range(55):
+            self.app.queue.enqueue("P1", i)
+        data = dict(scope, last_uttr_seq=27)
+        self.request("reconcile", data, 503)
+        for _ in range(55):
+            self.pop()
+        self.assertEqual(len(self.pop()["payload"]["transcript_chunks"][0]), 25)
+        self.request("reconcile", data)
+        self.assertEqual([r["seq"] for r in self.pop()["payload"]["transcript_chunks"][0]], [26, 27])
+        self.assertIsNone(self.pop())
+
+    def test_busy(self):
+        for i in range(64):
+            self.app.queue.enqueue("P0", i)
+        result = self.request("questions", dict(workspace_id="w", request_id="r", question="?"),
+                              503, **{"X-Viewer-Id": "v", "X-Acl-Version": "1"})
+        self.assertEqual(result["error"], "PC2_BUSY")
+        self.request("events/chat", event(text="회의"), 503)
+        self.assertEqual(len(self.app.store.get_l1("w")), 1)
+        for _ in range(64):
+            self.pop()
+        self.request("events/chat", event(text="회의"))
+        self.assertEqual(self.pop()["priority"], "P1")
+
+    def test_voice_and_reconcile(self):
+        now = 0
+        self.app.buffer = VoiceBatchBuffer(clock=lambda: now)
+        def voice(n, text="점심"):
+            return self.request("events/voice", event(n, text, meeting_id="m"))
+        self.assertFalse(voice(1)["dispatched"])
+        self.assertTrue(voice(2, "일정")["dispatched"])
+        self.pop()
+        self.app.batch = True
+        voice(3, " ")
+        voice(4)
+        now = 9.99
+        voice(5)
+        self.assertIsNone(self.pop())
+        now = 10
+        self.request("/health", status=200)
+        self.assertEqual([e["seq"] for e in self.pop()["payload"]["events"]], [4, 5])
+        voice(6)
+        self.request("reconcile", dict(workspace_id="w", meeting_id="m", last_uttr_seq=5))
+        self.assertEqual(self.pop()["payload"]["events"][0]["seq"], 6)
+        job = self.pop()
+        self.assertEqual(job["priority"], "P2")
+        self.assertEqual([r["seq"] for r in job["payload"]["transcript_chunks"][0]], [1, 2, 3, 4, 5])
+        self.assertIsNone(self.pop())

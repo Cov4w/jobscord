@@ -46,6 +46,15 @@ services:
       MCP_INTERNAL_SECRET: ${MCP_INTERNAL_SECRET:-dev-mcp-secret-change-me}
       MCP_EXECUTION_MODE: ${MCP_EXECUTION_MODE:-mock}
 
+  ambient_service:
+    build:
+      context: ..
+      dockerfile: ambient-service/Dockerfile
+    expose: ["8091"]
+    environment:
+      AMBIENT_INTERNAL_SECRET: ${AMBIENT_INTERNAL_SECRET:-}
+      VOICE_GATE_MODE: ${VOICE_GATE_MODE:-A}
+
   rtc_server:
     build:
       context: .
