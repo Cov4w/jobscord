@@ -27,11 +27,24 @@ services:
       - .env
     environment:
       RtcServer__BaseUrl: ${RtcServer__BaseUrl:-http://localhost:5130}
+      McpServer__BaseUrl: ${McpServer__BaseUrl:-http://mcp_server:8090}
+      McpServer__InternalSecret: ${MCP_INTERNAL_SECRET:-dev-mcp-secret-change-me}
+      McpServer__ExecutionMode: ${MCP_EXECUTION_MODE:-mock}
     ports:
       - "5088:8080"
     depends_on:
       postgres:
         condition: service_healthy
+
+  mcp_server:
+    build:
+      context: ..
+      dockerfile: mcp-server/Dockerfile
+    expose:
+      - "8090"
+    environment:
+      MCP_INTERNAL_SECRET: ${MCP_INTERNAL_SECRET:-dev-mcp-secret-change-me}
+      MCP_EXECUTION_MODE: ${MCP_EXECUTION_MODE:-mock}
 
   rtc_server:
     build:
