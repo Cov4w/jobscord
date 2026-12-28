@@ -1,3 +1,6 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
 namespace MainServer.Models;
 
 public record UserDto(Guid Id, string Login, string? Name, string? AvatarUrl);
@@ -13,3 +16,29 @@ public record GitHubLinkStatus(bool Connected, string? Username, string? AvatarU
 public record MeResponse(UserDto User, string RtcServerUrl, GitHubLinkStatus GitHub);
 
 public record RtcTokenResponse(string Token, DateTime ExpiresAt);
+
+public record ConnectionStatus(string Provider, bool Connected);
+public record UserSettings(string Language, string Llm, ConnectionStatus[] Connections);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record SettingsPatch
+{
+    public string? Language { get; init => field = value ?? throw new JsonException(); }
+    public string? Llm { get; init => field = value ?? throw new JsonException(); }
+}
+
+public record AiConfig(string Provider, string Model, bool Configured);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record AiConfigRequest(string Provider, string Model);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record InviteRequest([property: JsonPropertyName("expires_at")] DateTimeOffset ExpiresAt);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record PmRequest([property: JsonPropertyName("user_ids")] Guid[] UserIds);
+
+[JsonUnmappedMemberHandling(JsonUnmappedMemberHandling.Disallow)]
+public record ArchiveRequest(string Category);
+public record ArchivedWorkspace(Guid workspace_id, string Name, string Category);
+public record Invite(Guid Id, DateTime ExpiresAt);

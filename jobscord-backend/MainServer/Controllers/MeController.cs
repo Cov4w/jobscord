@@ -1,3 +1,5 @@
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Jobscord.Shared.Security;
 using MainServer.Models;
 using MainServer.Options;
@@ -49,4 +51,39 @@ public sealed class MeController(
         var (token, expiresAt) = jwt.Issue(userId, User.Identity?.Name ?? string.Empty);
         return Ok(new RtcTokenResponse(token, expiresAt));
     }
+
+    [HttpDelete]
+    public async Task<IActionResult> Delete(CancellationToken ct)
+    {
+        if (!await users.DeleteAccountAsync(User.GetRequiredUserId(), ct))
+            return Conflict(new { error = "SOLE_PM", message = "단독 PM인 워크스페이스가 있어 탈퇴할 수 없습니다. PM을 위임한 뒤 다시 시도해 주세요." });
+
+        await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+        return NoContent();
+    }
+
+    [HttpGet("settings")]
+    public async Task<IActionResult> Settings(CancellationToken ct) =>
+        await users.SettingsAsync(User.GetRequiredUserId(), null, ct) is { } settings ? Ok(settings) : Unauthorized();
+
+    [HttpPatch("settings"), Mutation]
+    public async Task<IActionResult> UpdateSettings(SettingsPatch req, CancellationToken ct)
+    {
+        if (req.Language is not (null or "ko" or "en") || req.Llm is not (null or "qwen4"))
+            return BadRequest();
+        return await users.SettingsAsync(User.GetRequiredUserId(), req, ct) is { } settings ? Ok(settings) : Unauthorized();
+    }
+
+    [HttpDelete("vault/{provider}"), Mutation]
+    public async Task<IActionResult> Revoke(string provider, CancellationToken ct)
+    {
+        var id = User.GetRequiredUserId();
+        if (provider is not ("google" or "github")) return BadRequest();
+        return await users.RevokeVaultAsync(id, provider, ct) ? NoContent() : BadRequest();
+    }
+
+    [HttpGet("archives")]
+    public async Task<IActionResult> Archives([FromServices] IWorkspaceRepository workspaces,
+        [FromQuery] string? category, CancellationToken ct) =>
+        Ok(await workspaces.ArchivesAsync(User.GetRequiredUserId(), category?.Trim(), ct));
 }

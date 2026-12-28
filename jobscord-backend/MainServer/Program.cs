@@ -21,6 +21,15 @@ builder.Services.AddControllers();
 builder.Services.AddJobscordCore(builder.Configuration);
 
 // 강타입 옵션 등록 및 시작 시 검증
+builder.Services.AddOptions<TokenVaultOptions>()
+    .Bind(builder.Configuration.GetSection(TokenVaultOptions.SectionName))
+    .PostConfigure(options =>
+    {
+        if (builder.Environment.IsDevelopment() && string.IsNullOrEmpty(options.EncryptionKeyBase64))
+            options.EncryptionKeyBase64 = Convert.ToBase64String(System.Security.Cryptography.RandomNumberGenerator.GetBytes(32));
+    });
+builder.Services.AddSingleton<ITokenCipher, AesGcmTokenCipher>();
+
 builder.Services.AddOptions<GitHubOptions>()
     .Bind(builder.Configuration.GetSection(GitHubOptions.SectionName))
     .ValidateDataAnnotations()
@@ -64,6 +73,13 @@ builder.Services
     })
     .AddCookie(options =>
     {
+        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Events.OnValidatePrincipal = async ctx =>
+        {
+            var users = ctx.HttpContext.RequestServices.GetRequiredService<IUserRepository>();
+            if (!ctx.Principal.TryGetUserId(out var id) || await users.GetAsync(id, ctx.HttpContext.RequestAborted) is null)
+                ctx.RejectPrincipal();
+        };
         options.LoginPath = "/Account/Login";
         options.LogoutPath = "/Account/Logout";
 
@@ -91,9 +107,6 @@ builder.Services
         // repo: 비공개 레포 포함 접근, read:user: 프로필 정보
         options.Scope.Add("read:user");
         options.Scope.Add("repo");
-
-        // access_token 을 인증 쿠키에 저장 → HttpContext.GetTokenAsync("access_token")으로 꺼내 씀
-        options.SaveTokens = true;
 
         // 다른 계정 선택
         options.AdditionalAuthorizationParameters["prompt"] = "select_account";
@@ -182,6 +195,7 @@ builder.Services.AddSingleton<IWorkspaceRepository, WorkspaceRepository>();
 builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
 
 var app = builder.Build();
+_ = app.Services.GetRequiredService<ITokenCipher>();
 
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
