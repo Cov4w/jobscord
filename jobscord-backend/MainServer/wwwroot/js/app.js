@@ -33,6 +33,7 @@ const state = {
   repoFilter: "",
   joinReq: null,          // { id, kind: "join" | "link" }
   newLink: "",
+  cards: new Map(),       // wsId -> { client, count } | null(카드 API 없음)
 };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -271,6 +272,7 @@ async function loadWsInfo(wsId) {
     state.members.set(wsId, null); // 불러오기 실패
   }
   if (state.wsId !== wsId || state.screen !== "app") return;
+  loadCards(wsId);
   renderTop();
   if (state.view === "manage" || state.view === "settings") renderView();
   if (state.view === "chat") renderMsgs("ws:" + wsId);
@@ -499,8 +501,71 @@ function contactsHtml() {
     <div class="tabs" role="tablist">${[["list", "연락처", 0], ["dm", "1:1 메시지", dmN]].map(([k, t, n]) => `<button role="tab" data-a="cttab" data-v="${k}" aria-selected="${state.ctTab === k}">${t} ${badge(n)}</button>`).join("")}</div>${body}`;
 }
 
-const aiHtml = () => `<header class="drh"><span>${logo(20)}</span><h2 id="dh" tabindex="-1">Puzzle AI</h2><button class="ib s" data-a="drw" data-v="" aria-label="AI 창 닫기">${ic("x")}</button></header>
-  <div class="drb">${empty("AI 기능은 준비 중입니다.", "대화에서 일정과 할 일을 찾아 승인 카드로 정리하는 기능을 만들고 있습니다.")}</div>`;
+// ───────── AI 승인 카드 ─────────
+
+let cardPanel = null; // { wsId, view }
+
+const memberNames = (wsId) => (state.members.get(wsId) || []).map((m) => ({ id: m.id, name: nameOf(m) }));
+
+function cardApi(wsId) {
+  const at = (id) => `/api/workspaces/${wsId}/ai-cards${id ? "/" + id : ""}`;
+  const post = (id, act, body) => api(`${at(id)}/${act}`, { method: "POST", body });
+  return {
+    list: () => api(at()),
+    get: async (id) => { const r = await api(at(id)); return r.card ? { ...r.card, form: r.form, execution_status: r.execution_status } : r; },
+    save: (id, v, form) => api(at(id), { method: "PATCH", body: { expected_version: v, form } }),
+    approve: (id, v) => post(id, "approve", { expected_version: v }),
+    reject: (id, v) => post(id, "reject", { expected_version: v }),
+    correct: (id, v) => post(id, "correct", { expected_version: v }),
+    retry: (id, v, eventId) => post(id, "retry", { expected_version: v, event_id: eventId }),
+  };
+}
+
+// 카드 API가 없으면(404) "준비 중"으로 둔다.
+async function loadCards(wsId) {
+  if (currentWs()?.done || state.cards.has(wsId)) return;
+  const client = cardApi(wsId);
+  let entry = { client, count: 0 };
+  try {
+    entry.count = PuzzleCards.countWaiting(await client.list());
+  } catch (err) {
+    if (err.status === 401) return;
+    if (err.status === 404) entry = null;
+  }
+  if (state.cards.has(wsId)) return;
+  state.cards.set(wsId, entry);
+  if (state.wsId === wsId) renderDrawer();
+}
+
+function aiHtml() {
+  const e = state.cards.get(state.wsId);
+  const body = e ? '<div id="cards"></div>'
+    : currentWs() && !currentWs().done && e === undefined ? loading
+      : empty("AI 기능은 준비 중입니다.", "대화에서 일정과 할 일을 찾아 승인 카드로 정리하는 기능을 만들고 있습니다.");
+  return `<header class="drh"><span>${logo(20)}</span><h2 id="dh" tabindex="-1">Puzzle AI</h2><button class="ib s" data-a="drw" data-v="" aria-label="AI 창 닫기">${ic("x")}</button></header>
+  ${e ? `<h3 class="cardh">승인 대기 <span id="card-n">${e.count}</span></h3>` : ""}<div class="drb">${body}</div>`;
+}
+
+function mountCards() {
+  const wsId = state.wsId, e = state.cards.get(wsId), box = $("#cards");
+  if (!e || !box) return;
+  cardPanel = { wsId, view: PuzzleCards.mount(box, {
+    client: e.client, members: memberNames(wsId), toast,
+    onCount: (n) => {
+      e.count = n;
+      if ($("#card-n")) $("#card-n").textContent = n;
+      renderFab();
+    },
+  }) };
+}
+
+function renderFab() {
+  const fab = $("#fab"), on = state.drw === "ai", n = state.cards.get(state.wsId)?.count || 0;
+  if (!fab) return;
+  fab.setAttribute("aria-expanded", String(on));
+  fab.setAttribute("aria-label", on ? "AI 창 닫기" : `AI 창 열기${n ? `, 승인 대기 ${n}개` : ""}`);
+  fab.innerHTML = on ? ic("x") : logo(26) + badge(n);
+}
 
 function renderTop() {
   const el = $("#top");
@@ -518,17 +583,21 @@ function renderDrawer() {
   const draft = $("#dm-input")?.value, was = $("#dm-msgs")?.dataset.key;
   d.className = "drw" + (state.drw === "ct" ? " ct" : "");
   d.inert = !state.drw;
-  if (state.drw) d.innerHTML = state.drw === "ct" ? contactsHtml() : aiHtml();
+  // 카드를 고치는 중에 화면을 옮겨도 쓰던 내용이 남도록, 같은 워크스페이스면 다시 그리지 않는다.
+  const keepCards = state.drw === "ai" && cardPanel?.wsId === state.wsId && $("#cards", d);
+  if (state.drw && !keepCards) {
+    cardPanel?.view.destroy();
+    cardPanel = null;
+    d.innerHTML = state.drw === "ct" ? contactsHtml() : aiHtml();
+    if (state.drw === "ai") mountCards();
+  }
   $("#app").classList.toggle("drw-open", !!state.drw);
   const key = $("#dm-msgs")?.dataset.key;
   if (key) {
     if (draft && key === was) $("#dm-input").value = draft;
     renderMsgs(key, true);
   }
-  const fab = $("#fab"), on = state.drw === "ai";
-  fab.setAttribute("aria-expanded", String(on));
-  fab.setAttribute("aria-label", on ? "AI 창 닫기" : "AI 창 열기");
-  fab.innerHTML = on ? ic("x") : logo(26);
+  renderFab();
 }
 
 const selectorOf = (e) => e.id ? "#" + CSS.escape(e.id)
