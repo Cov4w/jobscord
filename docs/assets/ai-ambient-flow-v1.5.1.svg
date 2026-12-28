@@ -1,0 +1,130 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg width="1280" height="720" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1280 720" role="img" aria-labelledby="AI_AMBIENT_FLOW_DIAGRAM-title AI_AMBIENT_FLOW_DIAGRAM-desc" id="AI_AMBIENT_FLOW_DIAGRAM-root">
+<title id="AI_AMBIENT_FLOW_DIAGRAM-title">JobsCord 엠비언트 에이전트의 세 경로</title>
+<desc id="AI_AMBIENT_FLOW_DIAGRAM-desc">채팅과 음성을 전건 저장하고 행동 후보만 선별하며, 직접 질의는 M5를 우회해 PC2에서 처리하고 승인된 제안만 MainServer가 MCP로 실행한다.</desc>
+<defs>
+      <style>@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&amp;family=Geist:wght@400;500;600&amp;family=Geist+Mono:wght@400;500;600&amp;family=Noto+Serif:ital@0;1&amp;family=Noto+Sans+KR:wght@400;500;600&amp;family=Noto+Serif+KR:wght@400&amp;family=Noto+Sans+TC:wght@400;500;600&amp;family=Noto+Serif+TC:wght@400&amp;display=swap');
+      #AI_AMBIENT_FLOW_DIAGRAM-root { --color-paper:       #f5f5f5;
+      --color-paper-2:     #ececec;
+      --color-ink:         #2d3142;
+      --color-muted:       #4f5d75;
+      --color-soft:        #5a6580;
+      --color-rule:        rgba(45,49,66,0.12);
+      --color-rule-solid:  rgba(79,93,117,0.25);
+      --color-accent:      #bf4520;
+      --color-accent-tint: rgba(191,69,32,0.08);
+      --color-link:        #2e5aa8;
+      --font-sans:   'Geist', system-ui, sans-serif;
+      --font-serif:  'Instrument Serif', 'Noto Serif', 'Noto Serif KR', 'Times New Roman', serif;
+      --font-mono:   'Geist Mono', ui-monospace, Menlo, monospace; }
+      #AI_AMBIENT_FLOW_DIAGRAM-root { color: #2d3142; }
+      #AI_AMBIENT_FLOW_DIAGRAM-root small { font:500 11px var(--font-mono);letter-spacing:.14em;color:#4f5d75 }
+      #AI_AMBIENT_FLOW_DIAGRAM-root figure { overflow-x:auto }
+      #AI_AMBIENT_FLOW_DIAGRAM-root text { fill:#4f5d75;font:500 8px 'Geist Mono',monospace;letter-spacing:.08em }
+      #AI_AMBIENT_FLOW_DIAGRAM-root .name, #AI_AMBIENT_FLOW_DIAGRAM-root .sub, #AI_AMBIENT_FLOW_DIAGRAM-root .key { font:600 12px Geist,'Noto Sans KR','Apple SD Gothic Neo',sans-serif;letter-spacing:0;fill:#2d3142 }
+      #AI_AMBIENT_FLOW_DIAGRAM-root .sub, #AI_AMBIENT_FLOW_DIAGRAM-root .key { font-weight:500;fill:#4f5d75 }
+      #AI_AMBIENT_FLOW_DIAGRAM-root .focus { fill:#bf4520 }
+      #AI_AMBIENT_FLOW_DIAGRAM-root section { display:grid;grid-template-columns:1.15fr 1fr .95fr;gap:16px;margin-top:16px }
+      #AI_AMBIENT_FLOW_DIAGRAM-root article { background:white;border:1px solid var(--color-rule);border-radius:6px;padding:20px }
+      #AI_AMBIENT_FLOW_DIAGRAM-root article p+p { margin-top:8px }
+      @media(max-width:880px) {
+#AI_AMBIENT_FLOW_DIAGRAM-root section { grid-template-columns:1fr }
+}</style>
+<marker id="AI_AMBIENT_FLOW_DIAGRAM-flow" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#4f5d75"/></marker>
+<marker id="AI_AMBIENT_FLOW_DIAGRAM-api" markerWidth="8" markerHeight="8" refX="8" refY="4" orient="auto"><path d="M0 0 L8 4 L0 8 Z" fill="#2e5aa8"/></marker>
+</defs>
+<rect x="16" y="48" width="368" height="608" fill="none" stroke="#bfc0c0" stroke-dasharray="4 3"/><text x="40" y="68">INPUT · CHANNELS</text>
+<rect x="456" y="48" width="368" height="608" fill="none" stroke="#bfc0c0" stroke-dasharray="4 3"/><text x="480" y="68">3-PATH AMBIENT · MEMORY</text>
+<rect x="896" y="48" width="368" height="608" fill="none" stroke="#bfc0c0" stroke-dasharray="4 3"/><text x="920" y="68">LOCAL PC2 · APPROVAL</text>
+<path d="M320 152 H412 Q420 152 420 144 V36 Q420 28 428 28 H852 Q860 28 860 36 V116 Q860 124 868 124 H960" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="592" y="4" width="96" height="16" fill="#f5f5f5"/><text x="640" y="15" text-anchor="middle" style="fill:#4f5d75">P0 BYPASS M5</text>
+<path d="M320 348 H520" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="372" y="324" width="96" height="16" fill="#f5f5f5"/><text x="420" y="335" text-anchor="middle" style="fill:#4f5d75">100% SAVE</text>
+<path d="M200 488 V452 Q200 444 208 444 H632 Q640 444 640 436 V404" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="372" y="420" width="96" height="16" fill="#f5f5f5"/><text x="420" y="431" text-anchor="middle" style="fill:#4f5d75">100% SAVE</text>
+<path d="M80 348 H56 Q48 348 48 356 V624 Q48 632 56 632 H632 Q640 632 640 624 V600" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="372" y="608" width="96" height="16" fill="#f5f5f5"/><text x="420" y="619" text-anchor="middle" style="fill:#4f5d75">CHAT M5</text>
+<path d="M320 544 H520" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="372" y="520" width="96" height="16" fill="#f5f5f5"/><text x="420" y="531" text-anchor="middle" style="fill:#4f5d75">VOICE 10S</text>
+<path d="M640 292 V208" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="648" y="240" width="96" height="16" fill="#f5f5f5"/><text x="696" y="251" text-anchor="middle" style="fill:#4f5d75">CPU EMB/L1-L3</text>
+<path d="M760 152 H960" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="812" y="128" width="96" height="16" fill="#f5f5f5"/><text x="860" y="139" text-anchor="middle" style="fill:#4f5d75">L1-L3 + TOP-15</text>
+<path d="M760 544 H852 Q860 544 860 536 V188 Q860 180 868 180 H960" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="868" y="268" width="96" height="16" fill="#f5f5f5"/><text x="916" y="279" text-anchor="middle" style="fill:#4f5d75">P1 DRAFT / P2</text>
+<path d="M1080 208 V292" fill="none" stroke="#4f5d75" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/>
+<rect x="1088" y="240" width="96" height="16" fill="#f5f5f5"/><text x="1136" y="251" text-anchor="middle" style="fill:#4f5d75">QA/DRAFT CARD</text>
+<path d="M1080 404 V488" fill="none" stroke="#2e5aa8" stroke-width="1.4" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-api)"/>
+<rect x="1088" y="440" width="96" height="16" fill="#f5f5f5"/><text x="1136" y="451" text-anchor="middle" style="fill:#2e5aa8">APPROVE / LOCK</text>
+<g>
+<rect x="80" y="96" width="240" height="112" rx="6" fill="#e4e6e8" stroke="#5a6580"/>
+<rect x="100" y="112" width="40" height="16" rx="2" fill="#4f5d75"/>
+<text x="120" y="123" text-anchor="middle" style="fill:white">IN</text>
+<text class="name" x="100" y="156">명시적 질의 (P0)</text>
+<text class="sub" x="100" y="180">AI에게 묻기 · @JobsCord</text>
+</g>
+<g>
+<rect x="80" y="292" width="240" height="112" rx="6" fill="#e4e6e8" stroke="#5a6580"/>
+<rect x="100" y="308" width="40" height="16" rx="2" fill="#4f5d75"/>
+<text x="120" y="319" text-anchor="middle" style="fill:white">IN</text>
+<text class="name" x="100" y="352">채팅 채널 (산발적)</text>
+<text class="sub" x="100" y="376">ChatHub · 즉시 분류</text>
+</g>
+<g>
+<rect x="80" y="488" width="240" height="112" rx="6" fill="#e4e6e8" stroke="#5a6580"/>
+<rect x="100" y="504" width="40" height="16" rx="2" fill="#4f5d75"/>
+<text x="120" y="515" text-anchor="middle" style="fill:white">IN</text>
+<text class="name" x="100" y="548">음성 회의 (연속적)</text>
+<text class="sub" x="100" y="572">PC1 1.5안 · uttr_id</text>
+</g>
+<g>
+<rect x="520" y="96" width="240" height="112" rx="6" fill="#ebebec" stroke="#4f5d75"/>
+<rect x="540" y="112" width="40" height="16" rx="2" fill="#4f5d75"/>
+<text x="560" y="123" text-anchor="middle" style="fill:white">DB</text>
+<text class="name" x="540" y="156">L1·L2·L3 메모리 DB</text>
+<text class="sub" x="540" y="180">PostgreSQL 17 · pgvector</text>
+</g>
+<g>
+<rect x="520" y="292" width="240" height="112" rx="6" fill="#f1e7e4" stroke="#bf4520"/>
+<rect x="540" y="308" width="40" height="16" rx="2" fill="#bf4520"/>
+<text x="560" y="319" text-anchor="middle" style="fill:white">CORE</text>
+<text class="name focus" x="540" y="352">① 기억 경로 (전건)</text>
+<text class="sub" x="540" y="376">100% 저장 · CPU 임베딩</text>
+</g>
+<g>
+<rect x="520" y="488" width="240" height="112" rx="6" fill="#ffffff" stroke="#2d3142"/>
+<rect x="540" y="504" width="40" height="16" rx="2" fill="#4f5d75"/>
+<text x="560" y="515" text-anchor="middle" style="fill:white">APP</text>
+<text class="name" x="540" y="548">③ 행동 게이트 (A+D)</text>
+<text class="sub" x="540" y="572">채팅 M5 · 음성 10s 배치</text>
+</g>
+<g>
+<rect x="960" y="96" width="240" height="112" rx="6" fill="#f1e7e4" stroke="#bf4520"/>
+<rect x="980" y="112" width="40" height="16" rx="2" fill="#bf4520"/>
+<text x="1000" y="123" text-anchor="middle" style="fill:white">CORE</text>
+<text class="name focus" x="980" y="156">로컬 PC2 (P0~P2 큐)</text>
+<text class="sub" x="980" y="180">Stateless · KV Cache</text>
+</g>
+<g>
+<rect x="960" y="292" width="240" height="112" rx="6" fill="#ffffff" stroke="#2d3142"/>
+<rect x="980" y="308" width="40" height="16" rx="2" fill="#4f5d75"/>
+<text x="1000" y="319" text-anchor="middle" style="fill:white">APP</text>
+<text class="name" x="980" y="352">개인 답변 · 승인 UI</text>
+<text class="sub" x="980" y="376">Draft→Reconcile · QA</text>
+</g>
+<g>
+<rect x="960" y="488" width="240" height="112" rx="6" fill="#efefef" stroke="#bfc0c0"/>
+<rect x="980" y="504" width="40" height="16" rx="2" fill="#4f5d75"/>
+<text x="1000" y="515" text-anchor="middle" style="fill:white">EXT</text>
+<text class="name" x="980" y="548">MainServer → MCP</text>
+<text class="sub" x="980" y="572">OAuth · Google/GitHub</text>
+</g>
+<text class="key" x="40" y="692">IN · 입력</text>
+<text class="key" x="212" y="692">CORE · 기억 및 추론</text>
+<text class="key" x="384" y="692">DB · 저장소</text>
+<text class="key" x="556" y="692">APP · 처리 및 검토</text>
+<text class="key" x="728" y="692">EXT · 외부 연동</text>
+<path d="M900 688 h40" stroke="#4f5d75" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-flow)"/><text class="key" x="952" y="692">데이터 전달</text>
+<path d="M1072 688 h40" stroke="#2e5aa8" marker-end="url(#AI_AMBIENT_FLOW_DIAGRAM-api)"/><text class="key" x="1124" y="692">승인 응답 전달</text>
+
+</svg>
