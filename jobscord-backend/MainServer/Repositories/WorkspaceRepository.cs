@@ -17,7 +17,7 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
                    w.repository_url AS RepositoryUrl
             FROM workspaces w
             JOIN workspace_members m ON m.workspace_id = w.id
-            WHERE m.user_id = @UserId
+            WHERE m.user_id = @UserId AND w.archived_at IS NULL
             ORDER BY w.created_at;
             """;
 
@@ -33,7 +33,7 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
 
         const string insertWorkspaceSql = """
             INSERT INTO workspaces (name, owner_id, repository_url)
-            VALUES (@Name, @OwnerId, @RepositoryUrl)
+            SELECT @Name, id, @RepositoryUrl FROM users WHERE id = @OwnerId AND deleted_at IS NULL FOR SHARE
             RETURNING id AS Id,
                       name AS Name,
                       owner_id AS OwnerId,
@@ -48,8 +48,8 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
             cancellationToken: ct));
 
         const string insertMemberSql = """
-            INSERT INTO workspace_members (workspace_id, user_id)
-            VALUES (@WorkspaceId, @UserId);
+            INSERT INTO workspace_members (workspace_id, user_id, is_pm)
+            VALUES (@WorkspaceId, @UserId, true);
             """;
 
         await conn.ExecuteAsync(new CommandDefinition(
@@ -66,35 +66,21 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
     public async Task<WorkspaceDto?> JoinAsync(Guid workspaceId, Guid userId, CancellationToken ct = default)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
-        const string selectSql = """
-            SELECT id AS Id,
-                   name AS Name,
-                   owner_id AS OwnerId,
-                   created_at AS CreatedAt,
-                   repository_url AS RepositoryUrl
-            FROM workspaces
-            WHERE id = @Id;
+        const string sql = """
+            WITH active_user AS (
+                SELECT id FROM users WHERE id = @userId AND deleted_at IS NULL FOR SHARE
+            ), target AS (
+                SELECT w.* FROM active_user CROSS JOIN workspaces w
+                WHERE w.id = @workspaceId AND w.archived_at IS NULL FOR UPDATE OF w
+            ), joined AS (
+                INSERT INTO workspace_members (workspace_id, user_id)
+                SELECT id, @userId FROM target ON CONFLICT DO NOTHING
+            )
+            SELECT id AS Id, name AS Name, owner_id AS OwnerId, created_at AS CreatedAt,
+                   repository_url AS RepositoryUrl FROM target
             """;
-
-        var ws = await conn.QuerySingleOrDefaultAsync<WorkspaceDto>(new CommandDefinition(
-            selectSql,
-            new { Id = workspaceId },
-            cancellationToken: ct));
-
-        if (ws is null) return null;
-
-        const string insertMemberSql = """
-            INSERT INTO workspace_members (workspace_id, user_id)
-            VALUES (@WorkspaceId, @UserId)
-            ON CONFLICT DO NOTHING;
-            """;
-
-        await conn.ExecuteAsync(new CommandDefinition(
-            insertMemberSql,
-            new { WorkspaceId = workspaceId, UserId = userId },
-            cancellationToken: ct));
-
-        return ws;
+        return await conn.QuerySingleOrDefaultAsync<WorkspaceDto>(new CommandDefinition(
+            sql, new { workspaceId, userId }, cancellationToken: ct));
     }
 
     // 워크스페이스 연동 레포지토리 주소 수정 (null이면 연동 해제)
@@ -104,7 +90,7 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
         const string sql = """
             UPDATE workspaces
             SET repository_url = @RepositoryUrl
-            WHERE id = @WorkspaceId
+            WHERE id = @WorkspaceId AND archived_at IS NULL
             RETURNING id AS Id,
                       name AS Name,
                       owner_id AS OwnerId,
@@ -130,11 +116,158 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
                    COALESCE(u.avatar_url, u.github_avatar_url) AS AvatarUrl
             FROM workspace_members m
             JOIN users u ON u.id = m.user_id
-            WHERE m.workspace_id = @WorkspaceId
+            WHERE m.workspace_id = @WorkspaceId AND u.deleted_at IS NULL
             ORDER BY COALESCE(u.email, u.github_username, u.google_id, '');
             """;
 
         var cmd = new CommandDefinition(sql, new { WorkspaceId = workspaceId }, cancellationToken: ct);
         return (await conn.QueryAsync<UserDto>(cmd)).AsList();
+    }
+
+    private const string PmCondition = """
+        w.id = @workspaceId AND w.archived_at IS NULL AND EXISTS (
+            SELECT FROM workspace_members m JOIN users u ON u.id = m.user_id
+            WHERE m.workspace_id = w.id AND m.user_id = @userId AND m.is_pm AND u.deleted_at IS NULL)
+        """;
+
+    public async Task<bool> IsPmAsync(Guid workspaceId, Guid userId, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return await conn.ExecuteScalarAsync<bool>(new CommandDefinition(
+            "SELECT true FROM workspaces w WHERE " + PmCondition, new { workspaceId, userId }, cancellationToken: ct));
+    }
+
+    public static string? ValidatePms(Guid[] ids, HashSet<Guid> members)
+    {
+        if (ids.Length == 0) return "PM_REQUIRED";
+        if (!members.IsSupersetOf(ids)) return "INVALID_MEMBER";
+        return ids.Length * 2 >= members.Count ? "PM_MAJORITY_VIOLATION" : null;
+    }
+
+    public async Task<string?> UpdatePmsAsync(Guid workspaceId, Guid actor, Guid[] ids, CancellationToken ct)
+    {
+        using var scope = new System.Transactions.TransactionScope(System.Transactions.TransactionScopeOption.Required,
+            new System.Transactions.TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
+            System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        var args = new { workspaceId, ids };
+        await conn.ExecuteAsync(new CommandDefinition("SELECT id FROM workspaces WHERE id = @workspaceId FOR UPDATE",
+            args, cancellationToken: ct));
+        var members = (await conn.QueryAsync<(Guid Id, bool IsPm)>(new CommandDefinition("""
+            SELECT m.user_id, m.is_pm FROM workspace_members m
+            JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id
+            WHERE m.workspace_id = @workspaceId AND w.archived_at IS NULL AND u.deleted_at IS NULL
+            FOR UPDATE OF m
+            """, args, cancellationToken: ct))).AsList();
+        if (!members.Contains((actor, true))) return "FORBIDDEN";
+        var error = ValidatePms(ids, members.Select(m => m.Id).ToHashSet());
+        if (error != null) return error;
+        await conn.ExecuteAsync(new CommandDefinition("""
+            UPDATE workspace_members SET is_pm = user_id = ANY(@ids) WHERE workspace_id = @workspaceId
+            """, args, cancellationToken: ct));
+        scope.Complete();
+        return null;
+    }
+
+    public async Task<Invite?> IssueAsync(Guid workspaceId, DateTime? expiresAt, Guid? requestId, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return await conn.QuerySingleOrDefaultAsync<Invite>(new CommandDefinition("""
+            WITH cancelled AS (
+                UPDATE workspace_invites i SET cancelled_at = clock_timestamp()
+                FROM workspace_invite_reissue_requests r
+                WHERE r.id = @requestId AND r.invite_id = i.id AND i.workspace_id = @workspaceId
+                  AND r.approved_at IS NULL AND i.cancelled_at IS NULL AND i.expires_at <= clock_timestamp()
+                RETURNING r.id
+            ), approved AS (
+                UPDATE workspace_invite_reissue_requests SET approved_at = now()
+                WHERE id IN (SELECT id FROM cancelled) RETURNING id
+            )
+            INSERT INTO workspace_invites(workspace_id, expires_at)
+            SELECT @workspaceId, COALESCE(@expiresAt, clock_timestamp() + interval '24 hours')
+            WHERE (@requestId::uuid IS NULL AND @expiresAt > clock_timestamp()) OR EXISTS (SELECT FROM approved)
+            RETURNING id, expires_at AS ExpiresAt
+            """, new { workspaceId, expiresAt, requestId }, cancellationToken: ct));
+    }
+
+    public async Task<bool> CancelAsync(Guid workspaceId, Guid inviteId, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return await conn.ExecuteAsync(new CommandDefinition("""
+            UPDATE workspace_invites SET cancelled_at = clock_timestamp()
+            WHERE id = @inviteId AND workspace_id = @workspaceId AND cancelled_at IS NULL
+            """, new { workspaceId, inviteId }, cancellationToken: ct)) == 1;
+    }
+
+    // null = missing invite, empty UUID = state conflict
+    public async Task<Guid?> RequestAsync(Guid inviteId, Guid userId, bool reissue, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        var table = reissue ? "workspace_invite_reissue_requests" : "workspace_join_requests";
+        return await conn.ExecuteScalarAsync<Guid?>(new CommandDefinition($"""
+            WITH invite AS (
+                SELECT i.* FROM workspace_invites i JOIN workspaces w ON w.id = i.workspace_id
+                WHERE i.id = @inviteId AND w.archived_at IS NULL FOR SHARE OF i, w
+            ), requested AS (
+                INSERT INTO {table}(invite_id, user_id)
+                SELECT id, @userId FROM invite
+                WHERE cancelled_at IS NULL AND (expires_at <= clock_timestamp()) = @reissue
+                  AND NOT EXISTS (SELECT FROM workspace_members m
+                      WHERE m.workspace_id = invite.workspace_id AND m.user_id = @userId)
+                ON CONFLICT (invite_id, user_id) DO UPDATE SET user_id = EXCLUDED.user_id
+                RETURNING id
+            )
+            SELECT COALESCE((SELECT id FROM requested), @empty) FROM invite
+            """, new { inviteId, userId, reissue, empty = Guid.Empty }, cancellationToken: ct));
+    }
+
+    public async Task<Guid?> ApproveJoinAsync(Guid workspaceId, Guid requestId, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return await conn.ExecuteScalarAsync<Guid?>(new CommandDefinition("""
+            WITH candidate AS (
+                SELECT u.id FROM workspace_join_requests r JOIN workspace_invites i ON i.id = r.invite_id
+                JOIN users u ON u.id = r.user_id
+                WHERE r.id = @requestId AND i.workspace_id = @workspaceId AND r.approved_at IS NULL
+                  AND i.cancelled_at IS NULL AND i.expires_at > clock_timestamp() AND u.deleted_at IS NULL
+                FOR SHARE OF u SKIP LOCKED
+            ), joined AS (
+                INSERT INTO workspace_members(workspace_id, user_id)
+                SELECT @workspaceId, id FROM candidate ON CONFLICT DO NOTHING RETURNING user_id
+            )
+            UPDATE workspace_join_requests SET approved_at = now()
+            WHERE id = @requestId AND user_id IN (SELECT user_id FROM joined) RETURNING user_id
+            """, new { workspaceId, requestId }, cancellationToken: ct));
+    }
+
+    public async Task<bool> ArchiveAsync(Guid workspaceId, string category, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return await conn.ExecuteAsync(new CommandDefinition("""
+            UPDATE workspaces SET category = @category, archived_at = now()
+            WHERE id = @workspaceId AND archived_at IS NULL
+            """, new { workspaceId, category }, cancellationToken: ct)) == 1;
+    }
+
+    public async Task<IReadOnlyList<ArchivedWorkspace>> ArchivesAsync(Guid userId, string? category, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return (await conn.QueryAsync<ArchivedWorkspace>(new CommandDefinition("""
+            SELECT w.id AS workspace_id, w.name, w.category FROM workspaces w
+            JOIN workspace_members m ON m.workspace_id = w.id
+            WHERE m.user_id = @userId AND w.archived_at IS NOT NULL
+              AND (@category::text IS NULL OR w.category = @category)
+            ORDER BY w.archived_at DESC
+            """, new { userId, category }, cancellationToken: ct))).AsList();
+    }
+
+    public async Task<AiConfig?> AiConfigAsync(Guid workspaceId, Guid userId, AiConfigRequest? patch, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        const string fields = "COALESCE(ai_provider, 'local_pc2') AS Provider, COALESCE(ai_model, 'qwen4') AS Model, ai_model IS NOT NULL AS Configured";
+        var sql = patch is null ? "SELECT " + fields + " FROM workspaces w WHERE " + PmCondition :
+            "UPDATE workspaces w SET ai_provider = @provider, ai_model = @model WHERE " + PmCondition + " RETURNING " + fields;
+        return await conn.QuerySingleOrDefaultAsync<AiConfig>(new CommandDefinition(sql,
+            new { workspaceId, userId, provider = patch?.Provider, model = patch?.Model }, cancellationToken: ct));
     }
 }

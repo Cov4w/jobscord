@@ -12,4 +12,7 @@ public interface IUserRepository
     Task<string?> GetGitHubAccessTokenAsync(Guid userId, CancellationToken ct = default);
     Task<UserDto?> GetAsync(Guid id, CancellationToken ct = default);
     Task<IReadOnlyList<UserDto>> GetAllAsync(CancellationToken ct = default);
+    Task<bool> DeleteAccountAsync(Guid userId, CancellationToken ct);
+    Task<UserSettings?> SettingsAsync(Guid userId, SettingsPatch? patch, CancellationToken ct);
+    Task<bool> RevokeVaultAsync(Guid userId, string provider, CancellationToken ct);
 }

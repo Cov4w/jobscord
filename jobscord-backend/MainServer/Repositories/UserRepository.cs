@@ -1,10 +1,11 @@
+using MainServer.Services;
 using Dapper;
 using MainServer.Models;
 using Npgsql;
 
 namespace MainServer.Repositories;
 
-public sealed class UserRepository(NpgsqlDataSource dataSource) : IUserRepository
+public sealed class UserRepository(NpgsqlDataSource dataSource, ITokenCipher cipher) : IUserRepository
 {
     // GitHub 로그인 시 호출: 처음이면 가입, 이미 있으면 프로필 갱신 → jobscord 사용자 Id(Guid) 반환
     public async Task<Guid> UpsertGitHubUserAsync(
@@ -42,7 +43,7 @@ public sealed class UserRepository(NpgsqlDataSource dataSource) : IUserRepositor
 
         var cmd = new CommandDefinition(
             sql,
-            new { GitHubId = gitHubId, GitHubUsername = gitHubUsername, Name = name, AvatarUrl = avatarUrl, AccessToken = accessToken },
+            new { GitHubId = gitHubId, GitHubUsername = gitHubUsername, Name = name, AvatarUrl = avatarUrl, AccessToken = accessToken is null ? null : cipher.Encrypt(accessToken) },
             cancellationToken: ct);
 
         return await conn.ExecuteScalarAsync<Guid>(cmd);
@@ -119,7 +120,7 @@ public sealed class UserRepository(NpgsqlDataSource dataSource) : IUserRepositor
                    github_avatar_url = @AvatarUrl,
                    github_access_token = @AccessToken,
                    updated_at = now()
-             WHERE id = @UserId;
+             WHERE id = @UserId AND deleted_at IS NULL;
             """;
 
         try
@@ -132,10 +133,11 @@ public sealed class UserRepository(NpgsqlDataSource dataSource) : IUserRepositor
 
             var affected = await conn.ExecuteAsync(new CommandDefinition(
                 linkSql,
-                new { UserId = userId, GitHubId = gitHubId, GitHubUsername = gitHubUsername, AvatarUrl = avatarUrl, AccessToken = accessToken },
+                new { UserId = userId, GitHubId = gitHubId, GitHubUsername = gitHubUsername, AvatarUrl = avatarUrl, AccessToken = accessToken is null ? null : cipher.Encrypt(accessToken) },
                 tx,
                 cancellationToken: ct));
 
+            if (affected == 0) return false;
             await tx.CommitAsync(ct);
             return affected > 0;
         }
@@ -173,7 +175,7 @@ public sealed class UserRepository(NpgsqlDataSource dataSource) : IUserRepositor
                    github_username AS Username,
                    github_avatar_url AS AvatarUrl
             FROM users
-            WHERE id = @UserId;
+            WHERE id = @UserId AND deleted_at IS NULL;
             """;
 
         var result = await conn.QuerySingleOrDefaultAsync<GitHubLinkStatus>(
@@ -187,11 +189,12 @@ public sealed class UserRepository(NpgsqlDataSource dataSource) : IUserRepositor
         const string sql = """
             SELECT github_access_token
             FROM users
-            WHERE id = @UserId;
+            WHERE id = @UserId AND deleted_at IS NULL;
             """;
 
-        return await conn.ExecuteScalarAsync<string?>(
+        var token = await conn.ExecuteScalarAsync<string?>(
             new CommandDefinition(sql, new { UserId = userId }, cancellationToken: ct));
+        return token is null ? null : cipher.Decrypt(token);
     }
 
     public async Task<UserDto?> GetAsync(Guid id, CancellationToken ct = default)
@@ -203,7 +206,7 @@ public sealed class UserRepository(NpgsqlDataSource dataSource) : IUserRepositor
                    display_name AS Name,
                    COALESCE(avatar_url, github_avatar_url) AS AvatarUrl
             FROM users
-            WHERE id = @Id;
+            WHERE id = @Id AND deleted_at IS NULL;
             """;
 
         var cmd = new CommandDefinition(sql, new { Id = id }, cancellationToken: ct);
@@ -219,10 +222,70 @@ public sealed class UserRepository(NpgsqlDataSource dataSource) : IUserRepositor
                    display_name AS Name,
                    COALESCE(avatar_url, github_avatar_url) AS AvatarUrl
             FROM users
+            WHERE deleted_at IS NULL
             ORDER BY COALESCE(email, github_username, google_id, '');
             """;
 
         var cmd = new CommandDefinition(sql, cancellationToken: ct);
         return (await conn.QueryAsync<UserDto>(cmd)).AsList();
+    }
+
+    public async Task<UserSettings?> SettingsAsync(Guid userId, SettingsPatch? patch, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        const string fields = "language, llm, google_vault_token IS NOT NULL, github_access_token IS NOT NULL";
+        const string where = " WHERE id = @userId AND deleted_at IS NULL";
+        var sql = patch is null ? "SELECT " + fields + " FROM users" + where :
+            "UPDATE users SET language = COALESCE(@language, language), llm = COALESCE(@llm, llm)" + where + " RETURNING " + fields;
+        var row = await conn.QuerySingleOrDefaultAsync<(string Language, string Llm, bool Google, bool GitHub)>(
+            new CommandDefinition(sql, new { userId, language = patch?.Language, llm = patch?.Llm }, cancellationToken: ct));
+        return row.Language is null ? null : new(row.Language, row.Llm,
+            [new("google", row.Google), new("github", row.GitHub)]);
+    }
+
+    public async Task<bool> RevokeVaultAsync(Guid userId, string provider, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        // Vault revocation leaves login identities intact.
+        var sql = provider switch
+        {
+            "github" => "UPDATE users SET github_access_token = NULL, updated_at = now() WHERE id = @userId AND deleted_at IS NULL",
+            "google" => """
+                UPDATE users SET google_vault_token = NULL, updated_at = now()
+                WHERE id = @userId AND deleted_at IS NULL AND (google_id IS NULL OR github_id IS NOT NULL)
+                """,
+            _ => throw new ArgumentOutOfRangeException(nameof(provider))
+        };
+        return await conn.ExecuteAsync(new CommandDefinition(sql, new { userId }, cancellationToken: ct)) == 1;
+    }
+
+    public async Task<bool> DeleteAccountAsync(Guid userId, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await conn.BeginTransactionAsync(ct);
+        CommandDefinition Command(string sql) => new(sql, new { userId }, tx, cancellationToken: ct);
+        await conn.ExecuteAsync(Command("SELECT id FROM users WHERE id = @userId FOR UPDATE"));
+        await conn.ExecuteAsync(Command("""
+            SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
+            WHERE m.user_id = @userId ORDER BY w.id FOR UPDATE OF w
+            """));
+        if (await conn.ExecuteScalarAsync<bool>(Command("""
+            SELECT EXISTS (
+                SELECT FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
+                WHERE m.user_id = @userId AND m.is_pm AND w.archived_at IS NULL
+                  AND NOT EXISTS (SELECT FROM workspace_members p
+                      WHERE p.workspace_id = m.workspace_id AND p.is_pm AND p.user_id <> @userId))
+            """))) return false;
+
+        await conn.ExecuteAsync(Command("""
+            DELETE FROM workspace_members WHERE user_id = @userId;
+            DELETE FROM api_mutations WHERE user_id = @userId;
+            UPDATE users SET email = NULL, google_id = NULL, github_id = NULL, github_username = NULL,
+                display_name = '탈퇴한 사용자', avatar_url = NULL, github_avatar_url = NULL,
+                github_access_token = NULL, google_vault_token = NULL, deleted_at = now(), updated_at = now()
+            WHERE id = @userId AND deleted_at IS NULL;
+            """));
+        await tx.CommitAsync(ct);
+        return true;
     }
 }
