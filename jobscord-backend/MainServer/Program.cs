@@ -98,6 +98,7 @@ builder.Services
     })
     .AddGitHub(options =>
     {
+        options.Events.OnRemoteFailure = LoginFailed;
         options.ClientId = gitHubOptions.ClientId;
         options.ClientSecret = gitHubOptions.ClientSecret;
 
@@ -143,6 +144,7 @@ builder.Services
     })
     .AddGoogle(options =>
     {
+        options.Events.OnRemoteFailure = LoginFailed;
         options.ClientId = googleOptions.ClientId;
         options.ClientSecret = googleOptions.ClientSecret;
 
@@ -192,6 +194,8 @@ builder.Services.AddHttpClient<IGitHubApiService, GitHubApiService>(client =>
 
 builder.Services.AddSingleton<IUserRepository, UserRepository>();
 builder.Services.AddSingleton<IWorkspaceRepository, WorkspaceRepository>();
+builder.Services.AddSingleton<IJoinRequestRepository, JoinRequestRepository>();
+builder.Services.AddSingleton<IAiCardRepository, AiCardRepository>();
 builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
 
 var app = builder.Build();
@@ -223,3 +227,12 @@ app.MapControllers();
 app.MapGet("/health", () => Results.Ok(new { status = "ok", service = "main_server" }));
 
 app.Run();
+
+static Task LoginFailed(Microsoft.AspNetCore.Authentication.RemoteFailureContext ctx)
+{
+    ctx.HttpContext.RequestServices.GetRequiredService<ILogger<Program>>()
+        .LogWarning(ctx.Failure, "{Provider} OAuth login failed", ctx.Scheme.Name);
+    ctx.Response.Redirect("/#loginfail");
+    ctx.HandleResponse();
+    return Task.CompletedTask;
+}
