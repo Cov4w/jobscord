@@ -148,6 +148,7 @@
 |[v1.5.1 구현 예정]|POST /api/me/vault/{provider}/connect|google 또는 github, {purpose} → 302 OAuth 동의|
 |[v1.5.1 구현 예정]|GET /api/me/vault/{provider}/callback|code, state 검증 → 금고 저장 후 302 설정 화면|
 |[v1.5.1 구현 예정]|DELETE /api/me/vault/{provider}|본인 실행 권한 철회 204|
+|[v1.5.1 구현 예정]|DELETE /api/me|본인 재확인 → 회원 탈퇴(토큰 금고·세션 쿠키 정리) 204|
 
 ## 4. RtcServer REST & SignalR Hub (`:5130`)
 
