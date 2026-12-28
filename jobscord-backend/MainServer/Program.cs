@@ -162,6 +162,12 @@ builder.Services
 
 builder.Services.AddAuthorization();
 
+builder.Services.Configure<McpServerOptions>(builder.Configuration.GetSection(McpServerOptions.SectionName));
+builder.Services.AddHttpClient<IMcpClientService, McpClientService>()
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false })
+    .RedactLoggedHeaders(["X-Internal-Secret", "X-OAuth-Access-Token"]);
+
+
 // ── GitHub REST API 호출용 Typed HttpClient ──
 builder.Services.AddHttpClient<IGitHubApiService, GitHubApiService>(client =>
 {
