@@ -36,7 +36,7 @@
 |401 Unauthorized|UnauthorizedAccessException, 인증 실패|
 |403 Forbidden|권한·멤버십 거부|
 |404 Not Found|KeyNotFoundException, 대상·경로 없음|
-|409 Conflict|예정 · 버전, 상태, 동일 키 내용 충돌|
+|409 Conflict|버전, 상태, 동일 키 내용 충돌|
 |429 Too Many Requests|예정 · 요청 한도 초과|
 |500 Internal Server Error|그 밖의 미처리 예외, 상세 원인 비공개|
 |503 Service Unavailable|예정 · PC2 혼잡·장애|
@@ -187,7 +187,7 @@
 
 확정 일정 DTO는 `{event_id, scope, owner_id, title, start, end, version}`이다. 서버가 personal은 본인 ID, team은 워크스페이스 ID로 owner_id를 지정한다. all은 조회 전용이다. 외부 매핑은 §6을 따른다.
 
-**FN-042** 개발·테스트(v1.5.2)는 로컬 PC2(RTX 3070 8GB, Qwen4) 단독으로 토큰 비용 0원이며 외부 자동 폴백을 금지한다. 실제 배포에서는 Stateless 추론 계층 뒤에 팀별 외부 상용 API(BYOK)를 교체 연결할 수 있다. 개인 설정은 팀 정책을 따른다.
+**FN-042** 개발·테스트(v1.5.3)는 로컬 PC2(RTX 3070 8GB, Qwen4) 단독으로 토큰 비용 0원이며 외부 자동 폴백을 금지한다. 실제 배포에서는 Stateless 추론 계층 뒤에 팀별 외부 상용 API(BYOK)를 교체 연결할 수 있다. 개인 설정은 팀 정책을 따른다.
 
 ### v1.5.3 화면 연동 보완
 
@@ -246,6 +246,8 @@
 |목표의 milestones[]|구현 예정|FN-028에는 "목표 기간/마일스톤"이 있고 ERD `team_goals`에는 시작일과 마감일만 있다|
 |C/reject의 reason, Todo의 note와 reason|일부 구현|FN-018, FN-030과 ERD에 사유나 메모가 없다|
 |Todo 완료 근거의 "완료 언급"|구현 예정|WBS 6.7에만 있고 FN-030에는 없다|
+|DELETE /api/me/vault/google의 제한|구현 완료|GitHub ID가 없는 Google 가입자는 400으로 거절된다. FN-037은 연동 해제를 제공한다|
+|`@puzzle` 답변의 visibility|구현 예정|AI_PIPELINE_SPEC 안에서 서로 다르다. 형식 설명은 처음부터 shared, 프롬프트 문구는 private이다. FN-022는 같은 채팅창에 보인다|
 |Todo 완료 해제 권한(담당자 본인)|구현 예정|FN-030은 "사용자가" 해제한다고만 적었다|
 
 **ERD와 다른 상태 이름** 서버 코드가 이미 쓰는 값이 있어 이 문서에서 임의로 바꾸지 않았다.
@@ -548,7 +550,7 @@ Puzzle 승인 UI → MainServer 권한·버전·잠금 검사 → Approved → D
 |HTTP 409 VERSION_CONFLICT / KEY_CONFLICT|최신본 재조회·차이 표시 후 재검토, 자동 덮어쓰기 금지|
 |HTTP 429/500, 내부 일시 장애|Retry-After 우선, 없으면 초기 기본 1·2·4초와 지터로 최대 3회, 조회·멱등 보장 작업만 적용|
 |SignalR HubException|현행은 메시지로 길이·멤버십 안내, 예정은 NOT_MEMBER / INVALID_STATE 구분. 재연결 후 그룹 재가입·내역 조회, 전송 자동 반복 금지|
-|내부 409 SOURCE_CONFLICT / 400 INVALID_OUTPUT|충돌 원문 격리, 스키마·인용 오류 결과 노출·실행 차단|
+|내부 409 UTTERANCE_CONFLICT / 400 INVALID_OUTPUT|충돌 원문 격리, 스키마·인용 오류 결과 노출·실행 차단|
 |503 PC2_BUSY / PC2_UNAVAILABLE|P0 혼잡·대기 안내와 재시도 선택. 채팅·회의·전사 저장·CPU 감지 유지, 복구 후 최신 미확정 작업만 재개|
 |MCP SCOPE_REQUIRED / PARTIAL_FAILURE / UNKNOWN_RESULT|외부 전용 작업 미연동·만료 시 승인 차단과 설정 링크. 부분 실패는 approved 유지, 성공 단계 제외. 응답 유실은 공급자 결과 대조 전 재생성 금지|
 
