@@ -18,13 +18,14 @@ public class AccountController : Controller
         return ChallengeWithScheme(GoogleDefaults.AuthenticationScheme, returnUrl);
     }
 
-    // 기존 GitHub 로그인 (유지) → GitHub 인증 페이지로 리다이렉트
-    // 인증이 끝나면 /signin-github 콜백을 미들웨어가 처리하고 returnUrl로 돌아옴
+    // FN-001: Google 계정 단일 로그인 원칙 — GitHub 독립 가입·로그인 차단 (연동은 /Account/Link/GitHub 사용)
     [HttpGet("/Account/Login/GitHub")]
-    public IActionResult LoginWithGitHub(string? returnUrl = null)
-    {
-        return ChallengeWithScheme(GitHubAuthenticationDefaults.AuthenticationScheme, returnUrl);
-    }
+    public IActionResult LoginWithGitHub(string? returnUrl = null) =>
+        StatusCode(StatusCodes.Status410Gone, new
+        {
+            error = "GITHUB_LOGIN_DISABLED",
+            message = "Google 계정으로 로그인한 뒤 설정에서 GitHub를 연동해 주세요."
+        });
 
     // 로그인된 사용자의 프로필 설정에서 GitHub 계정 연동
     [Authorize]

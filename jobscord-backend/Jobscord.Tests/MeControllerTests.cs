@@ -58,17 +58,33 @@ public class MeControllerTests
     }
 
     [Theory]
-    [InlineData("ko", "qwen4", true)]
+    [InlineData("ko", null, true)]
     [InlineData("en", null, true)]
-    [InlineData(null, "qwen4", true)]
     [InlineData("fr", null, false)]
-    [InlineData("ko", "external", false)]
     public async Task Settings(string? language, string? model, bool valid)
     {
         var patch = JsonSerializer.Deserialize<SettingsPatch>(JsonSerializer.Serialize(new { Language = language, Llm = model },
             new JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull }))!;
         var result = await controller.UpdateSettings(patch, default);
         Assert.Equal(valid ? typeof(OkObjectResult) : typeof(BadRequestResult), result.GetType());
+    }
+
+    [Theory]
+    [InlineData("qwen4")]
+    [InlineData("external")]
+    public async Task PersonalLlmSettingIsRejected(string model)
+    {
+        var patch = JsonSerializer.Deserialize<SettingsPatch>(JsonSerializer.Serialize(new { Llm = model }))!;
+        var result = Assert.IsType<BadRequestObjectResult>(await controller.UpdateSettings(patch, default));
+        Assert.Equal("WORKSPACE_AI_CONFIG_ONLY", JsonSerializer.SerializeToElement(result.Value).GetProperty("error").GetString());
+    }
+
+    [Fact]
+    public void GitHubStandaloneLoginIsDisabled()
+    {
+        var result = Assert.IsType<ObjectResult>(new AccountController().LoginWithGitHub());
+        Assert.Equal(StatusCodes.Status410Gone, result.StatusCode);
+        Assert.Equal("GITHUB_LOGIN_DISABLED", JsonSerializer.SerializeToElement(result.Value).GetProperty("error").GetString());
     }
 
     [Theory]
