@@ -1,1310 +1,1058 @@
-// Jobscord 웹 클라이언트 (Puzzle 시안 A 헤더형 UI 적용)
-//  - MainServer: Google/GitHub OAuth(쿠키), 내 정보, 사용자/워크스페이스 관리, RtcServer용 JWT 발급
-//  - RtcServer: SignalR 실시간 채팅(/hubs/chat) + 이전 메시지 조회(/api/messages)
-//  - 미구현 기능(회의, 일정표, 목표, 자료실 일부, 포트폴리오, 연락처, AI 승인 창)은 더미 데이터 없이 미구현 상태로 유지
+// Puzzle 웹 클라이언트. 화면 기준: docs/UI_SPEC.md, docs/prototype/puzzle-ui.html
+//  - MainServer: Google/GitHub 로그인(쿠키), 내 정보, 워크스페이스, 초대, 설정, RtcServer용 JWT
+//  - RtcServer: SignalR 실시간 채팅(/hubs/chat), 이전 메시지(/api/messages)
+//  - 서버가 아직 없는 기능은 가짜 데이터를 넣지 않고 "준비 중"으로 표시한다.
+"use strict";
 
 const state = {
+  screen: "loading",      // loading | out(로그인 전) | error | app
   me: null,               // { id, login, name, avatarUrl }
-  github: { connected: false, username: null, avatarUrl: null },
+  github: { connected: false, username: null },
+  settings: null,         // { language, llm, connections: [{ provider, connected }] }
   rtcUrl: "",
-  token: null,            // { token, expiresAt }
+  token: null,
   connection: null,
-  connStatus: "",         // "" | "ok" | "bad"
-  connText: "연결 중…",
+  conn: "wait",           // wait | ok | retry | bad
   users: new Map(),       // id -> UserDto
-  workspaces: [],         // WorkspaceDto[]
+  workspaces: [],
+  archives: [],           // 완료한 워크스페이스 (보기 전용)
   members: new Map(),     // wsId -> UserDto[]
-  unread: new Map(),      // "ws:<id>" | "dm:<id>" -> count
-  repos: null,            // { user, repos }
-
-  // UI 상태
-  screen: "loading",      // "loading" | "login" | "app"
-  view: "chat",           // "chat" | "dm" | "meet" | "schedule" | "goals" | "files" | "portfolio" | "settings" | "contacts"
-  wsId: null,             // 현재 선택된 워크스페이스 ID
-  dmUserId: null,         // 현재 선택된 DM 상대 ID
-  wsmOpen: false,         // 워크스페이스 드롭다운
-  drwOpen: false,         // AI 승인 창 (미구현)
-  modal: null,            // null | "ws-create" | "ws-join" | "ws-repo"
-  modalError: "",
-  libTab: "git",          // "notes" | "git" | "shared"
-  ghFilter: "",
-  lastMsg: null,          // 메시지 묶음 표시용 { senderId, at }
-  lp: "sc",               // 로그인 퍼즐 애니메이션 단계
+  pm: new Map(),          // wsId -> 내가 PM인지
+  invites: new Map(),     // wsId -> 이 화면에서 만든 마지막 초대 링크
+  unread: new Map(),      // "ws:<id>" | "dm:<id>" -> 개수
+  threads: new Map(),     // "ws:<id>" | "dm:<id>" -> { list, loading, error, missedAfter }
+  repos: null,
+  view: "workspaces",
+  arg: "",
+  wsId: null,
+  dmId: null,
+  wsm: false,
+  drw: "",                // "" | ct(연락처) | ai
+  ctTab: "list",          // list | dm
+  lib: "repos",
+  repoFilter: "",
+  joinReq: null,          // { id, kind: "join" | "link" }
+  newLink: "",
 };
 
-const $ = (sel) => document.querySelector(sel);
-const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({
-  "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
-}[c]));
-const ic = (name, cls = "") => `<svg class="ic ${cls}" aria-hidden="true"><use href="#i-${name}"></use></svg>`;
-
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ic = (n, c = "") => `<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"></use></svg>`;
+const UUID = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 const timeFmt = new Intl.DateTimeFormat("ko-KR", { hour: "numeric", minute: "2-digit" });
-const dayFmt = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "short" });
+const dayFmt = new Intl.DateTimeFormat("ko-KR", { year: "numeric", month: "long", day: "numeric", weekday: "long" });
+const untilFmt = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", hour: "numeric", minute: "2-digit" });
 
-// 퍼즐 조각 SVG 생성 (Puzzle UI 디자인 요소)
+// ───────── 퍼즐 조각과 공통 부품 ─────────
+
 function piece(e) {
   const K = [
     ["L", [35, 0]], ["C", [35, 0], [40, 0], [38, 5]], ["C", [35, 12], [37, 20], [50, 20]],
     ["C", [63, 20], [65, 12], [62, 5]], ["C", [60, 0], [65, 0], [65, 0]], ["L", [100, 0]],
   ];
   const P = (x, y) => (x + 20).toFixed(1) + "," + (y + 20).toFixed(1);
-  const sd = (k, f) => k
-    ? K.map((s) => s[0] + s.slice(1).map((q) => f(q[0], q[1] * k)).join(" ")).join(" ")
-    : "L" + f(100, 0);
-  return "M" + P(0, 0) + " "
-    + sd(e[0], (u, v) => P(u, -v)) + " "
-    + sd(e[1], (u, v) => P(100 + v, u)) + " "
-    + sd(e[2], (u, v) => P(100 - u, 100 + v)) + " "
-    + sd(e[3], (u, v) => P(-v, 100 - u)) + " Z";
+  const sd = (k, f) => k ? K.map((s) => s[0] + s.slice(1).map((q) => f(q[0], q[1] * k)).join(" ")).join(" ") : "L" + f(100, 0);
+  return "M" + P(0, 0) + " " + sd(e[0], (u, v) => P(u, -v)) + " " + sd(e[1], (u, v) => P(100 + v, u)) + " "
+    + sd(e[2], (u, v) => P(100 - u, 100 + v)) + " " + sd(e[3], (u, v) => P(-v, 100 - u)) + " Z";
 }
-const LOGO_PATH = piece([-1, 1, 1, -1]);
-const logo = (size, fill = "#1F5C4A") =>
-  `<svg width="${size}" height="${size}" viewBox="0 0 140 140" aria-hidden="true"><path d="${LOGO_PATH}" fill="${fill}"/></svg>`;
+const LOGO = piece([-1, 1, 1, -1]);
+const logo = (size, fill = "#1F5C4A") => `<svg width="${size}" height="${size}" viewBox="0 0 140 140" aria-hidden="true"><path d="${LOGO}" fill="${fill}"/></svg>`;
 
 const WS_COLORS = ["#1F5C4A", "#3B4F7A", "#B9852B", "#3F7A5A", "#1B2A24", "#68756F"];
 function wsColor(id) {
-  if (!id) return WS_COLORS[0];
   let hash = 0;
-  for (let i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) | 0;
+  for (const c of id || "") hash = (hash * 31 + c.charCodeAt(0)) | 0;
   return WS_COLORS[Math.abs(hash) % WS_COLORS.length];
 }
 
-function displayName(user) {
-  return user ? (user.name || user.login) : "알 수 없는 사용자";
-}
+// 다른 사람의 이메일은 화면에 보이지 않는다. login이 이메일이면 이름 대신 쓰지 않는다.
+const nameOf = (u) => !u ? "알 수 없는 사용자" : u.name || (u.login && !u.login.includes("@") ? u.login : "이름 없음");
+const av = (u, c = "") => u?.avatarUrl
+  ? `<span class="av ${c}"><img src="${esc(u.avatarUrl)}" alt="" referrerpolicy="no-referrer"></span>`
+  : `<span class="av ${c}" aria-hidden="true">${esc([...nameOf(u)][0].toUpperCase())}</span>`;
 
-function avatarHtml(user, cls = "") {
-  if (user?.avatarUrl) {
-    return `<span class="av ${cls}"><img src="${esc(user.avatarUrl)}" alt="" /></span>`;
-  }
-  const ch = (displayName(user)[0] || "?").toUpperCase();
-  return `<span class="av ${cls}" aria-hidden="true">${esc(ch)}</span>`;
-}
+const badge = (n) => n ? `<span class="badge">${n > 99 ? "99+" : n}</span>` : "";
+const head = (t, s = "", act = "") => `<header class="vh"><div class="tt"><h1 tabindex="-1">${esc(t)}</h1>${s ? `<p class="s">${esc(s)}</p>` : ""}</div><div class="act">${act}</div></header>`;
+const empty = (t, d, b = "") => `<div class="empty"><h3>${esc(t)}</h3><p>${esc(d)}</p>${b ? `<div class="acts">${b}</div>` : ""}</div>`;
+const loading = `<div class="row mut" role="status"><span class="spin"></span>불러오는 중…</div>`;
+const field = (id, label, html) => `<label class="fld">${label}${html}<span class="err" id="${id}-e"></span></label>`;
 
-function el(tag, props = {}, ...children) {
-  const node = document.createElement(tag);
-  for (const [k, v] of Object.entries(props)) {
-    if (k === "class") node.className = v;
-    else if (k === "on") Object.entries(v).forEach(([ev, fn]) => node.addEventListener(ev, fn));
-    else if (v !== undefined && v !== null) node.setAttribute(k, v);
-  }
-  for (const c of children.flat()) {
-    if (c !== null && c !== undefined) {
-      node.append(c instanceof Node ? c : document.createTextNode(String(c)));
-    }
-  }
-  return node;
-}
-
-let toastTimer = null;
+let toastTimer = 0;
 function toast(text) {
   const t = $("#toast");
-  if (!t) return;
   t.textContent = text;
   t.classList.add("on");
   clearTimeout(toastTimer);
-  toastTimer = setTimeout(() => t.classList.remove("on"), 2800);
+  toastTimer = setTimeout(() => t.classList.remove("on"), 3200);
 }
 
-// ───────────────────────── API / RtcServer 유틸 ─────────────────────────
-
-async function api(path, options = {}) {
-  const res = await fetch(path, {
-    credentials: "same-origin",
-    headers: { "Content-Type": "application/json" },
-    ...options,
-  });
-  if (res.status === 401) {
-    state.screen = "login";
-    render();
-    throw new Error("로그인이 필요합니다.");
+function fail(id, text) {
+  const input = $("#" + id), err = $("#" + id + "-e");
+  if (err) err.textContent = text;
+  if (input) {
+    input.setAttribute("aria-invalid", "true");
+    input.setAttribute("aria-describedby", id + "-e");
+    input.focus();
   }
+}
+
+// ───────── 서버 요청 ─────────
+
+const ERROR_TEXT = {
+  SOLE_PM: "PM을 맡은 워크스페이스가 있습니다. PM을 넘긴 뒤 탈퇴해 주세요.",
+  PM_REQUIRED: "PM은 한 명 이상 있어야 합니다.",
+  PM_MAJORITY_VIOLATION: "PM을 바꾸지 못했습니다. 지금은 멤버가 3명 이상이어야 넘길 수 있습니다.",
+  DIRECT_JOIN_DISABLED: "초대 링크로 참여해 주세요.",
+  KEY_CONFLICT: "요청을 처리하지 못했습니다. 다시 시도해 주세요.",
+};
+const SERVER_DOWN = "서버에 문제가 생겼습니다. 잠시 뒤 다시 시도해 주세요.";
+
+class ApiError extends Error {
+  constructor(status, code, message) {
+    super(message);
+    this.status = status;
+    this.code = code;
+  }
+}
+
+async function toError(res) {
+  let body = null;
+  try { body = await res.json(); } catch { /* 본문 없음 */ }
+  const text = ERROR_TEXT[body?.error]
+    || (res.status < 500 && typeof body?.message === "string" ? body.message : "")
+    || { 401: "다시 로그인해 주세요.", 403: "권한이 없습니다.", 404: "찾을 수 없습니다.", 409: "다른 팀원이 먼저 바꿨습니다. 새로고침한 뒤 다시 시도해 주세요." }[res.status]
+    || (res.status >= 500 ? SERVER_DOWN : "요청을 처리하지 못했습니다. 다시 시도해 주세요.");
+  return new ApiError(res.status, body?.error || "", text);
+}
+
+function newKey() {
+  if (crypto.randomUUID) return crypto.randomUUID();
+  return [...crypto.getRandomValues(new Uint8Array(16))].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+// 결과를 모르는 채 끊긴 요청은 같은 번호로 다시 보낸다. 그래야 두 번 처리되지 않는다.
+const retryKeys = new Map();
+
+async function api(path, { method = "GET", body } = {}) {
+  const headers = {};
+  const payload = body === undefined ? undefined : JSON.stringify(body);
+  if (payload !== undefined) headers["Content-Type"] = "application/json";
+  const id = `${method} ${path} ${payload ?? ""}`;
+  if (method !== "GET") {
+    if (!retryKeys.has(id)) retryKeys.set(id, newKey());
+    headers["Idempotency-Key"] = retryKeys.get(id);
+  }
+  let res;
+  try {
+    res = await fetch(path, { method, headers, body: payload, credentials: "same-origin" });
+  } catch {
+    throw new ApiError(0, "", "서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+  }
+  if (res.status < 500) retryKeys.delete(id);
   if (!res.ok) {
-    let message = `요청 실패 (${res.status})`;
-    try { message = (await res.json()).message ?? message; } catch { /* 본문 없음 */ }
-    throw new Error(message);
+    const err = await toError(res);
+    if (res.status === 401 && state.screen === "app") sessionExpired();
+    throw err;
   }
   return res.status === 204 ? null : res.json();
 }
 
-async function getRtcToken() {
-  if (state.token && new Date(state.token.expiresAt).getTime() - Date.now() > 60_000) {
-    return state.token.token;
-  }
+async function rtcToken() {
+  if (state.token && new Date(state.token.expiresAt).getTime() - Date.now() > 60_000) return state.token.token;
   state.token = await api("/api/me/rtc-token", { method: "POST" });
   return state.token.token;
 }
 
 async function rtcApi(path) {
-  const res = await fetch(`${state.rtcUrl}${path}`, {
-    headers: { Authorization: `Bearer ${await getRtcToken()}` },
-  });
-  if (!res.ok) throw new Error(`RtcServer 요청 실패 (${res.status})`);
+  const token = await rtcToken();
+  let res;
+  try {
+    res = await fetch(state.rtcUrl + path, { headers: { Authorization: `Bearer ${token}` } });
+  } catch {
+    throw new ApiError(0, "", "채팅 서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.");
+  }
+  if (!res.ok) throw await toError(res);
   return res.json();
 }
 
-// ───────────────────────── 시작 (Boot) ─────────────────────────
+// ───────── 시작 ─────────
 
 async function boot() {
+  state.screen = "loading";
+  render();
   try {
     const me = await api("/api/me");
     state.me = me.user;
-    state.github = me.gitHub || { connected: false, username: null, avatarUrl: null };
+    state.github = me.gitHub || { connected: false, username: null };
     state.rtcUrl = (me.rtcServerUrl || "").replace(/\/$/, "");
-  } catch {
-    state.screen = "login";
-    render();
-    return;
+    await Promise.all([loadUsers(), loadWorkspaces()]);
+  } catch (err) {
+    // 401일 때만 로그인 화면으로 보낸다. 서버 오류는 이유와 [다시 시도]를 보여 준다.
+    state.screen = err.status === 401 ? "out" : "error";
+    readHash();
+    return render();
   }
+  state.wsId = readLastWs();
+  state.screen = "app";
+  loadSettings();
+  route();
 
   const params = new URLSearchParams(location.search);
-  if (params.get("linked") === "github") {
-    toast("GitHub 계정이 연동되었어요.");
-    history.replaceState({}, "", location.pathname + location.hash);
-  } else if (params.get("error") === "github_already_linked") {
-    toast("이미 다른 계정에 연동된 GitHub 계정입니다.");
-    history.replaceState({}, "", location.pathname + location.hash);
+  if (params.has("linked") || params.has("error")) {
+    if (params.get("linked") === "github") toast("GitHub 계정을 연결했습니다.");
+    if (params.get("error") === "github_already_linked") toast("이미 다른 계정에 연결된 GitHub 계정입니다.");
+    history.replaceState(null, "", location.pathname + location.hash);
   }
-
-  await Promise.all([loadUsers(), loadWorkspaces()]);
-
-  if (state.workspaces.length > 0) {
-    state.wsId = state.workspaces[0].id;
-  }
-
-  state.screen = "app";
-  syncViewFromHash();
-  render();
-  loadActiveViewData();
   connectHub();
 }
 
+function sessionExpired() {
+  state.connection?.stop();
+  state.connection = null;
+  closeModal();
+  state.screen = "out";
+  state.view = "loginfail";
+  state.arg = "expired";
+  render();
+}
+
+function readLastWs() {
+  let last = null;
+  try { last = localStorage.getItem("puzzle.ws"); } catch { /* 저장소를 쓸 수 없음 */ }
+  return state.workspaces.some((w) => w.id === last) ? last : state.workspaces[0]?.id ?? null;
+}
+
 async function loadUsers() {
-  const list = await api("/api/users");
-  state.users = new Map(list.map((u) => [u.id, u]));
+  for (const u of await api("/api/users")) state.users.set(u.id, u);
 }
 
 async function loadWorkspaces() {
-  state.workspaces = await api("/api/workspaces");
+  const [mine, done] = await Promise.all([api("/api/workspaces"), api("/api/me/archives")]);
+  state.workspaces = mine;
+  state.archives = done.map((w) => ({ id: w.workspace_id, name: w.name, category: w.category, done: true }));
 }
 
-function currentWorkspace() {
-  return state.workspaces.find((w) => w.id === state.wsId) || null;
+async function loadSettings() {
+  try {
+    state.settings = await api("/api/me/settings");
+    document.documentElement.lang = state.settings.language;
+  } catch { return; }
+  renderTop();
+  if (state.view === "settings") renderView();
 }
 
-function otherUsers() {
-  return [...state.users.values()].filter((u) => u.id !== state.me?.id);
+const currentWs = () => state.workspaces.find((w) => w.id === state.wsId) || state.archives.find((w) => w.id === state.wsId) || null;
+const isPm = () => state.pm.get(state.wsId) === true && !currentWs()?.done;
+const others = () => [...state.users.values()].filter((u) => u.id !== state.me?.id);
+
+// 내가 PM인지 알려 주는 API가 따로 없어서 PM만 읽을 수 있는 AI 설정으로 확인한다.
+async function checkPm(wsId) {
+  try {
+    await api(`/api/workspaces/${wsId}/ai-config`);
+    state.pm.set(wsId, true);
+  } catch (err) {
+    if (err.status !== 403) throw err;
+    state.pm.set(wsId, false);
+  }
+  return state.pm.get(wsId);
 }
 
-// ───────────────────────── SignalR ─────────────────────────
-
-function setConn(status, text) {
-  state.connStatus = status;
-  state.connText = text;
-  const c = $("#conn-status");
-  if (!c) return;
-  c.classList.toggle("ok", status === "ok");
-  c.classList.toggle("bad", status === "bad");
-  const txt = c.querySelector(".conn-text");
-  if (txt) txt.textContent = text;
+async function loadWsInfo(wsId) {
+  const ws = currentWs();
+  if (!ws) return;
+  const [members] = await Promise.allSettled([
+    api(`/api/workspaces/${wsId}/members`),
+    ws.done ? Promise.resolve(state.pm.set(wsId, false)) : checkPm(wsId),
+  ]);
+  if (members.status === "fulfilled") {
+    state.members.set(wsId, members.value);
+    members.value.forEach((m) => state.users.set(m.id, m));
+  } else if (!state.members.has(wsId)) {
+    state.members.set(wsId, null); // 불러오기 실패
+  }
+  if (state.wsId !== wsId || state.screen !== "app") return;
+  renderTop();
+  if (state.view === "manage" || state.view === "settings") renderView();
+  if (state.view === "chat") renderMsgs("ws:" + wsId);
 }
+
+// ───────── 실시간 연결 ─────────
+
+const connected = () => typeof signalR !== "undefined" && state.connection?.state === signalR.HubConnectionState.Connected;
+
+function setConn(s) {
+  state.conn = s;
+  const note = $("#conn");
+  if (note) note.innerHTML = connNote();
+  const dm = $("#dm-conn");
+  if (dm) dm.innerHTML = connNote();
+}
+
+const connNote = () => ({
+  retry: `<div class="note w">${ic("al", "s")}<span class="t">연결이 끊겼습니다. 다시 연결하고 있습니다. 지금은 메시지를 보낼 수 없습니다.</span></div>`,
+  bad: `<div class="note w">${ic("al", "s")}<span class="t">채팅 서버에 연결하지 못했습니다. 지금은 메시지를 보낼 수 없습니다.</span><button class="btn ln sm" data-a="recon">다시 연결</button></div>`,
+}[state.conn] || "");
 
 async function connectHub() {
-  if (!state.rtcUrl || typeof signalR === "undefined") {
-    setConn("bad", "실시간 모듈 없음");
-    return;
+  if (!state.rtcUrl || typeof signalR === "undefined") return setConn("bad");
+  if (!state.connection) {
+    const c = new signalR.HubConnectionBuilder()
+      .withUrl(`${state.rtcUrl}/hubs/chat`, { accessTokenFactory: rtcToken })
+      .withAutomaticReconnect()
+      .build();
+    c.on("ReceiveWorkspaceMessage", (m) => onMessage("ws:" + m.workspaceId, m));
+    c.on("ReceiveDirectMessage", (m) => onMessage("dm:" + (m.senderId === state.me?.id ? m.receiverId : m.senderId), m));
+    c.onreconnecting(() => setConn("retry"));
+    c.onreconnected(() => onConnected(true));
+    c.onclose(() => { if (state.connection === c) setConn("bad"); });
+    state.connection = c;
   }
-  const connection = new signalR.HubConnectionBuilder()
-    .withUrl(`${state.rtcUrl}/hubs/chat`, { accessTokenFactory: getRtcToken })
-    .withAutomaticReconnect()
-    .build();
-  state.connection = connection;
-
-  connection.on("ReceiveWorkspaceMessage", onWorkspaceMessage);
-  connection.on("ReceiveDirectMessage", onDirectMessage);
-
-  connection.onreconnecting(() => setConn("", "다시 연결 중…"));
-  connection.onreconnected(async () => {
-    setConn("ok", "실시간 연결됨");
-    await joinAllWorkspaces();
-  });
-  connection.onclose(() => setConn("bad", "연결 끊김"));
-
+  const again = state.conn === "bad";
+  setConn("wait");
   try {
-    await connection.start();
-    setConn("ok", "실시간 연결됨");
-    await joinAllWorkspaces();
+    await state.connection.start();
+    await onConnected(again);
   } catch (err) {
     console.error(err);
-    setConn("bad", "RtcServer 연결 실패");
-    toast(`RtcServer(${state.rtcUrl})에 연결할 수 없습니다. 서버가 켜져 있는지 확인하세요.`);
+    if (state.screen === "app") setConn("bad");
   }
 }
 
-async function joinAllWorkspaces() {
-  await Promise.all(state.workspaces.map((ws) => joinWorkspaceGroup(ws.id)));
+async function onConnected(again) {
+  setConn("ok");
+  await Promise.all(state.workspaces.map((w) => joinRoom(w.id)));
+  if (!again) return;
+  // 끊긴 동안 놓친 메시지를 불러온다. 지금 보고 있지 않은 대화는 다음에 열 때 새로 읽는다.
+  const open = openThreads();
+  for (const key of [...state.threads.keys()]) if (!open.includes(key)) state.threads.delete(key);
+  await Promise.all(open.map((key) => loadThread(key, true)));
 }
 
-async function joinWorkspaceGroup(id) {
-  if (state.connection?.state !== signalR.HubConnectionState.Connected) return;
+async function joinRoom(id) {
+  if (!connected()) return;
+  try { await state.connection.invoke("JoinWorkspace", id); } catch (err) { console.error("채팅방 입장 실패", err); }
+}
+
+// ───────── 대화 ─────────
+
+function openThreads() {
+  const keys = [];
+  if (state.screen !== "app") return keys;
+  if (state.view === "chat" && state.wsId) keys.push("ws:" + state.wsId);
+  if (state.drw === "ct" && state.ctTab === "dm" && state.dmId) keys.push("dm:" + state.dmId);
+  return keys;
+}
+
+function mergeMessages(a, b) {
+  const map = new Map([...a, ...b].map((m) => [m.id, m]));
+  return [...map.values()].sort((x, y) => x.id - y.id);
+}
+
+async function loadThread(key, missed = false) {
+  const old = state.threads.get(key);
+  const t = old || { list: [], loading: true, error: "", missedAfter: null };
+  t.loading = true;
+  t.error = "";
+  state.threads.set(key, t);
+  renderMsgs(key);
+  const [kind, id] = [key.slice(0, 2), key.slice(3)];
+  const last = t.list.at(-1)?.id;
   try {
-    await state.connection.invoke("JoinWorkspace", id);
+    const list = await rtcApi(kind === "ws" ? `/api/messages/workspace/${id}?limit=100` : `/api/messages/dm/${id}?limit=100`);
+    if (missed && last !== undefined && list.some((m) => m.id > last && m.senderId !== state.me.id)) t.missedAfter = last;
+    t.list = mergeMessages(t.list, list);
+    if (t.list.some((m) => !state.users.has(m.senderId))) await loadUsers().catch(() => {});
   } catch (err) {
-    console.error("JoinWorkspace 실패", id, err);
+    t.error = err.message;
+  }
+  t.loading = false;
+  renderMsgs(key, !missed);
+}
+
+async function onMessage(key, msg) {
+  const t = state.threads.get(key);
+  if (t) t.list = mergeMessages(t.list, [msg]);
+  if (!state.users.has(msg.senderId)) await loadUsers().catch(() => {});
+  const mine = msg.senderId === state.me?.id;
+  if (openThreads().includes(key)) {
+    renderMsgs(key, mine);
+    if (!mine) $("#live").textContent = `${nameOf(state.users.get(msg.senderId))}: ${msg.content}`;
+  } else if (!mine) {
+    state.unread.set(key, (state.unread.get(key) || 0) + 1);
+    renderTop();
+    if (state.drw === "ct" && !(state.ctTab === "dm" && state.dmId)) renderDrawer();
   }
 }
 
-async function ensureUser(id) {
-  if (!state.users.has(id)) {
-    try { await loadUsers(); } catch { /* 알 수 없는 사용자 표시 */ }
-  }
-}
+function renderMsgs(key, toEnd = false) {
+  const box = $(key.startsWith("ws:") ? "#msgs" : "#dm-msgs");
+  if (!box || box.dataset.key !== key) return;
+  const t = state.threads.get(key);
+  if (!t) return;
+  const nearEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const top = box.scrollTop;
+  const retry = `<button class="btn ln sm" data-a="reload" data-v="${esc(key)}">다시 시도</button>`;
 
-async function onWorkspaceMessage(msg) {
-  if (state.screen === "app" && state.view === "chat" && state.wsId === msg.workspaceId) {
-    await ensureUser(msg.senderId);
-    appendMessage(msg);
-  } else if (msg.senderId !== state.me?.id) {
-    bumpUnread(`ws:${msg.workspaceId}`);
-  }
-}
-
-async function onDirectMessage(msg) {
-  const otherId = msg.senderId === state.me?.id ? msg.receiverId : msg.senderId;
-  await ensureUser(otherId);
-
-  if (state.screen === "app" && state.view === "dm" && state.dmUserId === otherId) {
-    appendMessage(msg);
-  } else if (msg.senderId !== state.me?.id) {
-    bumpUnread(`dm:${otherId}`);
-    if (state.screen === "app" && state.view === "dm") renderDmChips();
-  }
-}
-
-// ───────────────────────── 안 읽은 메시지 배지 ─────────────────────────
-
-function bumpUnread(key) {
-  state.unread.set(key, (state.unread.get(key) || 0) + 1);
-  renderSide();
-}
-
-function clearUnread(key) {
-  if (state.unread.delete(key)) {
-    renderSide();
-  }
-}
-
-function dmUnreadTotal() {
-  let total = 0;
-  for (const [k, n] of state.unread) if (k.startsWith("dm:")) total += n;
-  return total;
-}
-
-function wsUnreadTotal() {
-  let total = 0;
-  for (const [k, n] of state.unread) if (k.startsWith("ws:")) total += n;
-  return total;
-}
-
-// ───────────────────────── 메시지 표시 / 조회 ─────────────────────────
-
-async function loadHistory(fetcher, expectCheck) {
-  const box = $("#msgs");
-  if (!box) return;
-  box.replaceChildren(el("div", { class: "empty" }, "대화 기록을 불러오는 중…"));
-  state.lastMsg = null;
-
-  try {
-    const list = await fetcher();
-    if (!expectCheck()) return;
-
-    const unknown = list.some((m) => !state.users.has(m.senderId));
-    if (unknown) await loadUsers();
-
-    box.replaceChildren();
-    if (list.length === 0) {
-      box.append(
-        el("div", { class: "empty" },
-          el("h3", {}, "첫 메시지를 보내 보세요"),
-          el("p", {}, "대화를 시작하면 여기에 실시간으로 표시됩니다."))
-      );
-      return;
-    }
-    list.forEach(appendMessage);
-  } catch (err) {
-    if (!expectCheck()) return;
-    box.replaceChildren(
-      el("div", { class: "empty" },
-        el("h3", {}, "메시지를 불러오지 못했습니다"),
-        el("p", {}, err.message))
-    );
-  }
-}
-
-function appendMessage(msg) {
-  const box = $("#msgs");
-  if (!box) return;
-  box.querySelector(".empty")?.remove();
-
-  const at = new Date(msg.createdAt);
-  const prev = state.lastMsg;
-
-  if (!prev || prev.at.toDateString() !== at.toDateString()) {
-    box.append(el("div", { class: "day" }, dayFmt.format(at)));
-  }
-
-  const continued = prev && prev.senderId === msg.senderId
-    && at - prev.at < 5 * 60_000
-    && prev.at.toDateString() === at.toDateString();
-
-  const nearBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
-  const user = state.users.get(msg.senderId);
-  const isMe = msg.senderId === state.me?.id;
-
-  const avNode = el("span", { class: "av" });
-  if (user?.avatarUrl) {
-    avNode.append(el("img", { src: user.avatarUrl, alt: "" }));
-  } else {
-    avNode.textContent = (displayName(user)[0] || "?").toUpperCase();
-  }
-
-  const bodyCol = el("div", {});
-  if (!continued) {
-    const whoBtn = el("button", {
-      type: "button",
-      class: "who",
-      disabled: isMe ? "disabled" : null,
-      title: isMe ? "" : "1:1 메시지 보내기",
-      on: isMe ? {} : { click: () => openDm(msg.senderId) },
-    }, displayName(user) + (isMe ? " (나)" : ""));
-    bodyCol.append(whoBtn, el("time", {}, timeFmt.format(at)));
-  }
-  bodyCol.append(el("p", {}, msg.content));
-
-  box.append(el("div", { class: continued ? "msg cont" : "msg" }, avNode, bodyCol));
-
-  state.lastMsg = { senderId: msg.senderId, at };
-  if (nearBottom || isMe) box.scrollTop = box.scrollHeight;
-}
-
-// ───────────────────────── 워크스페이스 멤버 & DM ─────────────────────────
-
-async function loadWorkspaceMembers(wsId) {
-  try {
-    const members = await api(`/api/workspaces/${wsId}/members`);
-    state.members.set(wsId, members);
-    members.forEach((m) => state.users.set(m.id, m));
-    if (state.view === "chat" && state.wsId === wsId) {
-      renderMembersBar();
-    }
-  } catch (err) {
-    console.error("멤버 목록 조회 실패", err);
-  }
-}
-
-function renderMembersBar() {
-  const bar = $("#members-bar");
-  if (!bar || !state.wsId) return;
-  const list = state.members.get(state.wsId);
-  if (!list) {
-    bar.innerHTML = `<span>멤버 불러오는 중…</span>`;
+  if (!t.list.length) {
+    box.innerHTML = t.loading ? loading
+      : t.error ? empty("대화를 불러오지 못했습니다.", t.error, retry)
+        : empty("아직 대화가 없습니다.", currentWs()?.done && key.startsWith("ws:") ? "남아 있는 대화 기록이 없습니다." : "첫 메시지를 보내 보세요.");
     return;
   }
-  bar.innerHTML = `<span>멤버 ${list.length}명</span>` + list.map((m) => {
-    const isMe = m.id === state.me?.id;
-    return `<button type="button" class="member-pill" ${isMe ? "disabled" : `data-act="open-dm" data-id="${esc(m.id)}" title="1:1 메시지 보내기"`}>${avatarHtml(m, "s")}<span>${esc(displayName(m))}${isMe ? " (나)" : ""}</span></button>`;
-  }).join("");
-}
-
-function renderDmChips() {
-  const bar = $("#dm-chips");
-  if (!bar) return;
-  const others = otherUsers();
-  bar.innerHTML = others.map((u) => {
-    const cnt = state.unread.get(`dm:${u.id}`) || 0;
-    return `<button type="button" class="chip" data-act="dm-with" data-id="${esc(u.id)}" aria-pressed="${state.dmUserId === u.id}">${avatarHtml(u, "s")}<span>${esc(displayName(u))}</span>${cnt ? `<span class="badge">${cnt > 99 ? "99+" : cnt}</span>` : ""}</button>`;
-  }).join("");
-}
-
-function openWorkspace(wsId) {
-  if (!state.workspaces.some((w) => w.id === wsId)) return;
-  state.wsId = wsId;
-  state.wsmOpen = false;
-  clearUnread(`ws:${wsId}`);
-  if (state.view !== "chat") {
-    go("chat");
-  } else {
-    renderSide();
-    renderView();
-    loadActiveViewData();
-  }
-}
-
-function openDm(userId) {
-  state.dmUserId = userId;
-  clearUnread(`dm:${userId}`);
-  if (state.view !== "dm") {
-    go("dm");
-  } else {
-    renderSide();
-    renderView();
-    loadActiveViewData();
-  }
-}
-
-// ───────────────────────── GitHub 레포 (기존 Jobscord 기능) ─────────────────────────
-
-async function loadGitHubRepos() {
-  const box = $("#gh-repos-box");
-  if (!box) return;
-  if (!state.github?.connected) {
-    box.innerHTML = `<div class="empty"><h3>GitHub 계정이 연결되어 있지 않습니다</h3><p>설정 화면에서 GitHub 계정을 연동하면 내 레포지토리 목록을 볼 수 있습니다.</p><div class="acts"><button class="btn sm" data-go="settings">설정에서 GitHub 연동</button></div></div>`;
-    return;
-  }
-
-  if (!state.repos) {
-    box.innerHTML = `<div class="empty">GitHub에서 레포지토리를 불러오는 중…</div>`;
-    try {
-      state.repos = await api("/api/github/repos");
-    } catch (err) {
-      box.innerHTML = `<div class="empty"><h3>불러오기 실패</h3><p>${esc(err.message)}</p></div>`;
-      return;
+  let prev = null;
+  box.innerHTML = (t.error ? `<div class="note w">${ic("al", "s")}<span class="t">새 메시지를 불러오지 못했습니다.</span>${retry}</div>` : "") + t.list.map((m) => {
+    const at = new Date(m.createdAt), user = state.users.get(m.senderId), me = m.senderId === state.me.id;
+    let out = "";
+    if (!prev || prev.at.toDateString() !== at.toDateString()) {
+      out += `<div class="day">${dayFmt.format(at)}</div>`;
+      prev = null;
     }
-  }
-  renderGitHubRepos();
-}
-
-function renderGitHubRepos() {
-  const box = $("#gh-repos-box");
-  if (!box || !state.repos) return;
-  const { user, repos } = state.repos;
-  const q = state.ghFilter.trim().toLowerCase();
-  const filtered = repos.filter((r) => r.full_name.toLowerCase().includes(q));
-
-  const profileHtml = `<div class="row" style="margin-bottom:12px">
-    <span class="av">${user.avatar_url ? `<img src="${esc(user.avatar_url)}" alt="" />` : esc((user.login || "G")[0].toUpperCase())}</span>
-    <span class="t2">
-      <b><a href="${esc(user.html_url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:none">${esc(user.name || user.login)}</a></b>
-      <span>@${esc(user.login)} · 공개 ${user.public_repos}${user.total_private_repos != null ? ` · 비공개 ${user.total_private_repos}` : ""} · 전체 ${repos.length}개</span>
-    </span>
-  </div>`;
-
-  const cards = filtered.length
-    ? `<div class="gh-repos">${filtered.map((r) => `
-      <a class="repo-card" href="${esc(r.html_url)}" target="_blank" rel="noopener">
-        <div class="repo-name" title="${esc(r.full_name)}">${esc(r.full_name)}</div>
-        <div class="repo-desc">${esc(r.description || "설명 없음")}</div>
-        <div class="repo-meta">
-          <span class="pill">${r.private ? "Private" : "Public"}</span>
-          ${r.fork ? `<span class="pill">Fork</span>` : ""}
-          ${r.language ? `<span>${esc(r.language)}</span>` : ""}
-          <span>★ ${r.stargazers_count}</span>
-          <span>${new Date(r.updated_at).toLocaleDateString("ko-KR")} 업데이트</span>
-        </div>
-      </a>`).join("")}</div>`
-    : `<div class="empty">조건에 맞는 레포지토리가 없습니다.</div>`;
-
-  box.innerHTML = profileHtml + cards;
-}
-
-// ───────────────────────── 화면 템플릿 ─────────────────────────
-
-let loginTimer = null;
-function vLogin() {
-  const LP = [
-    [0, 0, [0, 1, -1, 0], "채팅", "chat", "#DCEBE4", "#1B2A24", "-52%", "-34%", "-14deg"],
-    [0, 1, [0, -1, 1, -1], "회의", "mic", "#1F5C4A", "#fff", "4%", "-58%", "9deg"],
-    [0, 2, [0, 0, -1, 1], "문서", "doc", "#F4EAD3", "#1B2A24", "54%", "-24%", "16deg"],
-    [1, 0, [1, -1, 0, 0], "일정", "cal", "#B9852B", "#1B2A24", "-56%", "30%", "11deg"],
-    [1, 1, [-1, 1, 0, 1], "이슈", "code", "#E1EEE6", "#1B2A24", "-6%", "60%", "-10deg"],
-  ];
-  const at = (r, c) => `left:${((c * 100 - 20) / 3).toFixed(3)}%;top:${((r * 100 - 20) / 2).toFixed(3)}%`;
-  const pcs = LP.map((p, i) =>
-    `<div class="pc" style="${at(p[0], p[1])};--x:${p[7]};--y:${p[8]};--r:${p[9]};--d:${i * 160}ms">`
-    + `<svg viewBox="0 0 140 140"><path d="${piece(p[2])}" fill="${p[5]}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>`
-    + `<span class="lb" style="color:${p[6]}">${ic(p[4])}${p[3]}</span></div>`
-  ).join("");
-  const lastD = piece([1, 0, 0, -1]);
-
-  return `<div class="land">
-    <header class="lhd">
-      <a class="brand" href="/">${logo(30)}Puzzle</a>
-      <nav class="row"><a class="btn ln" href="/Account/Login">로그인</a></nav>
-    </header>
-    <section class="hero">
-      <div class="copy">
-        <h1>흩어진 팀의 일을<br>한 판으로 맞춥니다</h1>
-        <p class="lead">워크스페이스 팀 채팅과 1:1 DM을 실시간으로 연결합니다. Google 계정으로 바로 시작하세요.</p>
-        <div class="row" style="gap:12px 16px">
-          <a class="cta" href="/Account/Login">${ic("login")}Google 계정으로 계속하기</a>
-          <span class="mut" style="font-size:14px">처음이면 같은 버튼으로 가입됩니다</span>
-        </div>
-        <p class="note2">${ic("lock", "s")}<span>비밀번호는 저장하지 않습니다. Google OAuth 인증을 통해 안전하게 로그인합니다.</span></p>
-      </div>
-      <div class="stage">
-        <div class="boardw">
-          <div class="board" id="board">
-            <div class="tray"></div>
-            <svg class="slot" viewBox="0 0 140 140" aria-hidden="true"><path d="${lastD}" fill="#DEE1E5" stroke="#8C929C" stroke-width="1.5" stroke-dasharray="5 5"/></svg>
-            <div aria-hidden="true">${pcs}</div>
-            <div class="pc last" style="left:60%;top:40%;--x:52%;--y:44%;--r:-12deg;--d:120ms;z-index:2">
-              <div class="bob">
-                <button class="lastb" data-act="place" aria-label="마지막 조각 맞추기" disabled>
-                  <svg viewBox="0 0 140 140" aria-hidden="true" style="position:absolute;inset:0;width:100%;height:100%;overflow:visible;filter:drop-shadow(0 8px 14px rgba(34,40,51,.2))"><path d="${lastD}" fill="#1B2A24" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg>
-                  <span class="lb" aria-hidden="true">${ic("check")}승인</span>
-                </button>
-              </div>
-            </div>
-            <div class="glow"></div>
-          </div>
-        </div>
-        <ol class="steps" id="lsteps" aria-label="진행 단계"></ol>
-        <p class="lcap" id="lcap" aria-live="polite"></p>
-      </div>
-    </section>
-  </div>`;
-}
-
-function setLoginPhase(p) {
-  state.lp = p;
-  const b = $("#board");
-  if (!b) return;
-  b.classList.toggle("as", p === "as");
-  b.classList.toggle("dn", p === "dn");
-  const idx = p === "sc" ? 0 : p === "as" ? 1 : 2;
-  const steps = $("#lsteps");
-  if (steps) {
-    steps.innerHTML = ["흩어진 기록", "AI가 맞춤", "사람이 승인"]
-      .map((t, i) => `<li class="${i === idx ? "on" : i < idx ? "ok" : ""}"><span class="n">${i + 1}</span>${t}</li>`)
-      .join("");
-  }
-  const cap = $("#lcap");
-  if (cap) {
-    cap.textContent = {
-      sc: "채팅, 회의, 문서, 일정, 이슈가 서로 다른 곳에 흩어져 있습니다.",
-      as: "팀의 대화를 한곳에 모아 협업합니다.",
-      dn: "Google 계정으로 로그인하고 워크스페이스에 입장하세요.",
-    }[p];
-  }
-  const lb = document.querySelector(".lastb");
-  if (lb) lb.disabled = p !== "as";
-}
-
-function shellHtml() {
-  return `<div class="app" id="app">
-    <aside class="side" id="side" aria-label="워크스페이스 메뉴"></aside>
-    <main class="main" id="main">
-      <div id="view" style="flex:1;min-height:0;display:flex;flex-direction:column"></div>
-    </main>
-    <section class="drw" id="drw" role="dialog" aria-labelledby="drw-h" inert>
-      <header class="drh">
-        <span class="drlogo">${logo(20, "#1F5C4A")}</span>
-        <h2 id="drw-h" tabindex="-1">AI 승인</h2>
-        <button class="ib s" data-act="drw-x" aria-label="닫기">${ic("x")}</button>
-      </header>
-      <div class="drb">
-        <div class="empty">
-          <h3>미구현 기능입니다</h3>
-          <p>AI 자동 정리 및 승인 카드 기능은 아직 구현되지 않았습니다.</p>
-        </div>
-      </div>
-    </section>
-    <button class="fab" id="fab" data-act="fab" aria-expanded="false" aria-controls="drw" title="AI 승인 (미구현)"></button>
-  </div>`;
-}
-
-function wsDropdownHtml() {
-  if (!state.wsmOpen) return "";
-  const items = state.workspaces.map((ws) => {
-    const cnt = state.unread.get(`ws:${ws.id}`) || 0;
-    return `<button data-act="ws-select" data-id="${esc(ws.id)}"${ws.id === state.wsId ? ' aria-current="true"' : ""}>
-      ${logo(20, wsColor(ws.id))}
-      <span style="flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(ws.name)}</span>
-      ${cnt ? `<span class="badge">${cnt > 99 ? "99+" : cnt}</span>` : ""}
-    </button>`;
+    if (prev && prev.m.id === t.missedAfter) {
+      out += `<div class="day missed">연결이 끊긴 동안 온 메시지</div>`;
+      prev = null;
+    }
+    const cont = prev && prev.m.senderId === m.senderId && at - prev.at < 5 * 60_000;
+    prev = { m, at };
+    const canDm = !me && user && key.startsWith("ws:");
+    return out + `<div class="msg ${cont ? "cont" : ""}">${av(user)}<div style="flex:1">${cont ? "" : `<button type="button" class="who" ${canDm ? `data-a="dm" data-v="${esc(m.senderId)}" title="1:1 메시지 보내기"` : "disabled"}>${esc(nameOf(user))}${me ? " (나)" : ""}</button><time>${timeFmt.format(at)}</time>`}<p>${esc(m.content)}</p></div></div>`;
   }).join("");
+  box.scrollTop = toEnd || nearEnd ? box.scrollHeight : top;
+}
 
-  const cur = currentWorkspace();
-  return `<div class="wsm">
-    ${items || `<div class="mut" style="padding:8px 10px;font-size:13px">참여 중인 워크스페이스가 없습니다</div>`}
+async function sendMessage(inputId, method, target) {
+  const input = $("#" + inputId), text = input.value.trim();
+  if (!text || !target) return;
+  if (!connected()) return toast("연결이 끊겨 보낼 수 없습니다. 다시 연결된 뒤 보내 주세요.");
+  input.value = "";
+  try {
+    await state.connection.invoke(method, target, text);
+  } catch (err) {
+    console.error(err);
+    const now = $("#" + inputId);
+    if (now && !now.value) now.value = text;
+    toast("메시지를 보내지 못했습니다. 다시 보내 주세요.");
+  }
+}
+
+function openDm(id) {
+  state.drw = "ct";
+  state.ctTab = "dm";
+  state.dmId = id || null;
+  if (id) state.unread.delete("dm:" + id);
+  renderTop();
+  renderDrawer();
+  if (id) {
+    loadThread("dm:" + id);
+    $("#dm-input")?.focus();
+  }
+}
+
+// ───────── 틀: 상단 메뉴, 오른쪽 창 ─────────
+
+const NAV = [
+  ["chat", "팀 대화", "Chat"], ["meetings", "회의", "Meetings"], ["calendar", "일정표", "Calendar"],
+  ["goals", "목표", "Goals"], ["library", "자료실", "Library"], ["portfolio", "포트폴리오", "Portfolio"],
+  ["settings", "설정", "Settings"],
+];
+
+const googleOn = () => !!state.settings?.connections.find((c) => c.provider === "google")?.connected;
+// 계정은 연결돼 있는데 저장된 권한이 없으면 다시 연결해야 한다.
+const githubState = () => !state.github.connected ? "none"
+  : state.settings && !state.settings.connections.find((c) => c.provider === "github")?.connected ? "again" : "ok";
+
+function topHtml() {
+  const ws = currentWs(), cur = state.view === "manage" ? "settings" : state.view, en = state.settings?.language === "en";
+  let dm = 0, team = 0;
+  for (const [k, n] of state.unread) k.startsWith("dm:") ? dm += n : team += n;
+  const acct = (n, s) => `<a class="acct" href="#settings" title="${n}: ${s[1]}"><span class="dot ${s[0]}"></span>${n}<span class="sr">: ${s[1]}</span></a>`;
+  const menu = !state.wsm ? "" : `<div class="wsm">
+    ${state.workspaces.map((w) => `<button data-a="ws" data-v="${w.id}" ${w.id === state.wsId ? 'aria-current="true"' : ""}>${logo(18, wsColor(w.id))}<span>${esc(w.name)}</span>${badge(state.unread.get("ws:" + w.id))}</button>`).join("")}
     <div class="sep"></div>
-    ${cur ? `<button data-act="ws-copy-invite">${ic("clip", "s")}<span>초대 코드 복사</span></button>` : ""}
-    <button data-act="modal-open" data-modal="ws-create">${ic("plus", "s")}<span>새 워크스페이스 만들기</span></button>
-    <button data-act="modal-open" data-modal="ws-join">${ic("users", "s")}<span>초대 코드로 참가</span></button>
+    ${isPm() ? `<button data-a="invite">${ic("users", "s")}<span>팀원 초대</span></button>` : ""}
+    ${ws ? `<button data-a="go" data-v="manage">${ic("edit", "s")}<span>워크스페이스 관리</span></button>` : ""}
+    <button data-a="go" data-v="wsnew">${ic("plus", "s")}<span>새로 만들기</span></button>
   </div>`;
-}
-
-function renderSide() {
-  const side = $("#side");
-  if (!side) return;
-  const cur = currentWorkspace();
-  const wsBadge = wsUnreadTotal();
-  const dmBadge = dmUnreadTotal();
-
-  const nav = [
-    ["chat", "팀 대화", wsBadge && state.view !== "chat" ? `<span class="badge">${wsBadge > 99 ? "99+" : wsBadge}</span>` : ""],
-    ["dm", "DM", dmBadge ? `<span class="badge">${dmBadge > 99 ? "99+" : dmBadge}</span>` : ""],
-    ["meet", "회의", ""],
-    ["schedule", "일정표", ""],
-    ["goals", "목표", ""],
-    ["files", "자료실", ""],
-    ["portfolio", "포트폴리오", ""],
-  ].map(([v, label, badge]) =>
-    `<a href="#${v}"${state.view === v ? ' aria-current="page"' : ""}><span>${label}</span>${badge}</a>`
-  ).join("");
-
-  side.innerHTML = `
-    <span class="brand">${logo(26, "#1F5C4A")}<span>Puzzle</span></span>
-    <div class="wsx">
-      <button class="wsb" data-act="wsm" aria-expanded="${state.wsmOpen}">
-        ${logo(18, cur ? wsColor(cur.id) : "#68756F")}
-        <b>${esc(cur ? cur.name : "워크스페이스 없음")}</b>
-        ${ic("chevD", "s")}
-      </button>
-      ${wsDropdownHtml()}
-    </div>
-    <nav class="nav" aria-label="주요 메뉴">${nav}</nav>
+  return `<a class="brand" href="#workspaces" aria-label="Puzzle, 워크스페이스 선택으로">${logo(26)}<span>Puzzle</span></a>
+    <div class="wsx"><button class="wsb" data-a="wsm" aria-expanded="${state.wsm}">${logo(18, ws ? wsColor(ws.id) : "#68756F")}<b>${esc(ws?.name || "워크스페이스 없음")}</b>${ic("chevD", "s")}</button>${menu}</div>
+    <nav class="nav" aria-label="기본 메뉴">${NAV.map(([k, ko, e]) => `<a href="#${k}" ${cur === k ? 'aria-current="page"' : ""}>${en ? e : ko}${k === "chat" ? badge(team) : ""}</a>`).join("")}</nav>
     <div class="rt">
-      <span class="conn ${state.connStatus}" id="conn-status" title="실시간 채팅 연결 상태">
-        <span class="dot"></span><span class="conn-text">${esc(state.connText)}</span>
-      </span>
-      <a class="ib" href="#contacts" title="연락처 (미구현)" aria-label="연락처">${ic("users")}</a>
-      <a class="me" href="#settings" title="설정">${avatarHtml(state.me, "s")}<span>${esc(displayName(state.me))}</span></a>
+      ${acct("Google", googleOn() ? ["g", "캘린더 연결됨"] : ["", "캘린더 연결은 준비 중"])}
+      ${acct("GitHub", { ok: ["g", "연결됨"], again: ["y", "다시 연결 필요"], none: ["", "연결 안 됨"] }[githubState()])}
+      <button class="btn ln sm ctb" data-a="drw" data-v="ct" aria-expanded="${state.drw === "ct"}" aria-label="연락처${dm ? `, 새 메시지 ${dm}개` : ""}">${ic("users", "s")}<span>연락처</span>${badge(dm)}</button>
+      <a class="me" href="#settings" aria-label="내 정보, ${esc(nameOf(state.me))}">${av(state.me, "s")}<span>${esc(nameOf(state.me))}</span></a>
     </div>`;
 }
 
-function renderFab() {
-  const f = $("#fab");
-  if (!f) return;
-  f.setAttribute("aria-expanded", String(state.drwOpen));
-  f.innerHTML = state.drwOpen ? ic("x") : logo(26, "#1F5C4A");
+function contactsHtml() {
+  const list = others(), dm = state.ctTab === "dm" && state.users.get(state.dmId);
+  let dmN = 0;
+  for (const [k, n] of state.unread) if (k.startsWith("dm:")) dmN += n;
+  const none = `<div class="drb">${empty("아직 연락할 사람이 없습니다.", "같은 워크스페이스에 들어온 팀원이 여기에 표시됩니다.")}</div>`;
+  const body = dm ? `<div class="dmhd"><button class="btn tx" data-a="dm" data-v="">${ic("l", "s")}대화 목록</button><b>${esc(nameOf(dm))}</b></div>
+      <div id="dm-conn">${connNote()}</div>
+      <div class="msgs" id="dm-msgs" data-key="dm:${dm.id}" tabindex="0" aria-label="${esc(nameOf(dm))}와 나눈 대화">${loading}</div>
+      <form class="cbar drf" data-f="dm"><label class="sr" for="dm-input">메시지</label><input class="inp" id="dm-input" maxlength="2000" placeholder="메시지 입력…" autocomplete="off"><button class="send" aria-label="메시지 보내기">${ic("send")}</button></form>`
+    : !list.length ? none
+      : state.ctTab === "dm" ? `<div class="drb">${list.map((u) => `<button class="wsrow" data-a="dm" data-v="${u.id}">${av(u)}<span class="t2"><b>${esc(nameOf(u))}</b></span>${badge(state.unread.get("dm:" + u.id))}</button>`).join("")}</div>`
+        : `<div class="drb">${list.map((u) => `<div class="li">${av(u)}<span class="t2"><b>${esc(nameOf(u))}</b><span>같은 워크스페이스</span></span><button class="btn ln sm" data-a="dm" data-v="${u.id}" aria-label="${esc(nameOf(u))}에게 메시지 보내기">메시지</button></div>`).join("")}</div>`;
+  return `<header class="drh"><h2 id="dh" tabindex="-1">연락처</h2><button class="ib s" data-a="drw" data-v="" aria-label="연락처 닫기">${ic("x")}</button></header>
+    <div class="tabs" role="tablist">${[["list", "연락처", 0], ["dm", "1:1 메시지", dmN]].map(([k, t, n]) => `<button role="tab" data-a="cttab" data-v="${k}" aria-selected="${state.ctTab === k}">${t} ${badge(n)}</button>`).join("")}</div>${body}`;
 }
 
-function viewHead(title, sub = "", act = "") {
-  return `<header class="vh">
-    <div class="tt">
-      <h1>${esc(title)}</h1>
-      ${sub ? `<p class="s">${esc(sub)}</p>` : ""}
-    </div>
-    <div class="act">${act}</div>
-  </header>`;
+const aiHtml = () => `<header class="drh"><span>${logo(20)}</span><h2 id="dh" tabindex="-1">Puzzle AI</h2><button class="ib s" data-a="drw" data-v="" aria-label="AI 창 닫기">${ic("x")}</button></header>
+  <div class="drb">${empty("AI 기능은 준비 중입니다.", "대화에서 일정과 할 일을 찾아 승인 카드로 정리하는 기능을 만들고 있습니다.")}</div>`;
+
+function renderTop() {
+  const el = $("#top");
+  if (!el) return;
+  const focus = el.contains(document.activeElement) ? selectorOf(document.activeElement) : "";
+  const left = $(".nav", el)?.scrollLeft || 0;
+  el.innerHTML = topHtml();
+  $(".nav", el).scrollLeft = left;
+  if (focus) $(focus, el)?.focus();
 }
 
-function unimplementedView(title, desc) {
-  return viewHead(title, "미구현") + `
-    <div class="body">
-      <div class="wrap">
-        <div class="empty">
-          <h3>${esc(title)} 기능은 아직 구현되지 않았습니다</h3>
-          <p>${esc(desc)}</p>
-        </div>
-      </div>
-    </div>`;
-}
-
-// ── 뷰: 팀 대화 (실제 SignalR 연동) ──
-function vChat() {
-  const ws = currentWorkspace();
-  if (!ws) {
-    return viewHead("팀 대화", "참여 중인 워크스페이스가 없습니다") + `
-      <div class="body">
-        <div class="wrap">
-          <div class="empty">
-            <h3>워크스페이스를 만들거나 참가해 보세요</h3>
-            <p>새 워크스페이스를 만들거나, 팀원에게 받은 초대 코드(UUID)로 참가할 수 있습니다. 상단 DM 탭에서는 바로 1:1 대화도 가능합니다.</p>
-            <div class="acts">
-              <button class="btn sm" data-act="modal-open" data-modal="ws-create">${ic("plus", "s")}워크스페이스 만들기</button>
-              <button class="btn ln sm" data-act="modal-open" data-modal="ws-join">${ic("users", "s")}초대 코드로 참가</button>
-            </div>
-          </div>
-        </div>
-      </div>`;
+function renderDrawer() {
+  const d = $("#drw");
+  if (!d) return;
+  const draft = $("#dm-input")?.value, was = $("#dm-msgs")?.dataset.key;
+  d.className = "drw" + (state.drw === "ct" ? " ct" : "");
+  d.inert = !state.drw;
+  if (state.drw) d.innerHTML = state.drw === "ct" ? contactsHtml() : aiHtml();
+  $("#app").classList.toggle("drw-open", !!state.drw);
+  const key = $("#dm-msgs")?.dataset.key;
+  if (key) {
+    if (draft && key === was) $("#dm-input").value = draft;
+    renderMsgs(key, true);
   }
-
-  const repoAct = ws.repositoryUrl
-    ? `<a class="repo-link" href="${esc(ws.repositoryUrl)}" target="_blank" rel="noopener" title="${esc(ws.repositoryUrl)}">${ic("code", "s")}${esc(ws.repositoryUrl.replace(/^https?:\/\//i, ""))}</a>`
-    : "";
-
-  const actions = `
-    ${repoAct}
-    <button class="btn ln sm" data-act="modal-open" data-modal="ws-repo">${ws.repositoryUrl ? "레포 수정" : "레포 연동"}</button>
-    <button class="btn ln sm" data-act="ws-copy-invite">${ic("clip", "s")}초대 코드</button>`;
-
-  return viewHead(`# ${ws.name}`, "워크스페이스 실시간 팀 대화", actions) + `
-    <div class="cgrid">
-      <section class="ccol" aria-label="대화 내용">
-        <div class="members-bar" id="members-bar"><span>멤버 불러오는 중…</span></div>
-        <div class="msgs" id="msgs"></div>
-        <div class="cmp">
-          <form class="cbar" id="chat-form">
-            <label class="sr" for="chat-input">메시지</label>
-            <input class="inp" id="chat-input" type="text" maxlength="2000" placeholder="${esc(`#${ws.name}에 메시지 보내기`)}" autocomplete="off" />
-            <button class="send" type="submit" aria-label="보내기">${ic("send")}</button>
-          </form>
-        </div>
-      </section>
-    </div>`;
+  const fab = $("#fab"), on = state.drw === "ai";
+  fab.setAttribute("aria-expanded", String(on));
+  fab.setAttribute("aria-label", on ? "AI 창 닫기" : "AI 창 열기");
+  fab.innerHTML = on ? ic("x") : logo(26);
 }
 
-// ── 뷰: DM (실제 SignalR 연동) ──
-function vDm() {
-  const others = otherUsers();
-  if (others.length === 0) {
-    return viewHead("DM", "1:1 다이렉트 메시지") + `
-      <div class="body">
-        <div class="wrap">
-          <div class="empty">
-            <h3>아직 다른 사용자가 없습니다</h3>
-            <p>팀원이 Jobscord에 로그인하면 여기에 표시되어 1:1 대화를 나눌 수 있습니다.</p>
-          </div>
-        </div>
-      </div>`;
-  }
+const selectorOf = (e) => e.id ? "#" + CSS.escape(e.id)
+  : e.dataset?.a ? `[data-a="${e.dataset.a}"]${e.dataset.v != null ? `[data-v="${CSS.escape(e.dataset.v)}"]` : ""}`
+    : e.getAttribute?.("href") ? `a[href="${CSS.escape(e.getAttribute("href"))}"]` : "";
 
-  if (!state.dmUserId || !others.some((u) => u.id === state.dmUserId)) {
-    state.dmUserId = others[0].id;
-  }
-  const target = state.users.get(state.dmUserId);
+// ───────── 창(모달) ─────────
 
-  return viewHead(displayName(target), target ? `@${target.login} · 1:1 다이렉트 메시지` : "1:1 다이렉트 메시지") + `
-    <div class="cgrid">
-      <section class="ccol" aria-label="1:1 대화">
-        <div class="dmto" id="dm-chips" role="group" aria-label="대화 상대 고르기"></div>
-        <div class="msgs" id="msgs"></div>
-        <div class="cmp">
-          <form class="cbar" id="dm-form">
-            <label class="sr" for="dm-input">메시지</label>
-            <input class="inp" id="dm-input" type="text" maxlength="2000" placeholder="${esc(`@${displayName(target)}에게 메시지 보내기`)}" autocomplete="off" />
-            <button class="send" type="submit" aria-label="보내기">${ic("send")}</button>
-          </form>
-        </div>
-      </section>
-    </div>`;
+let modalBack = null;
+let modalBackSel = "";
+
+function openModal(title, body, acts, form = "") {
+  if (!$("#layer").innerHTML) {
+    modalBack = document.activeElement;
+    modalBackSel = modalBack && modalBack !== document.body ? selectorOf(modalBack) : "";
+  }
+  const tag = form ? "form" : "div";
+  $("#layer").innerHTML = `<div class="mwrap"><${tag} class="modal" role="dialog" aria-modal="true" aria-labelledby="mh" ${form ? `data-f="${form}" novalidate` : ""}><h2 id="mh" tabindex="-1">${esc(title)}</h2>${body}<p class="err" id="m-err" role="alert"></p><div class="mact">${acts}</div></${tag}></div>`;
+  $("#root").inert = true;
+  ($("#layer input:not([readonly]), #layer select") || $("#mh")).focus();
 }
 
-// ── 뷰: 자료실 (GitHub 레포만 기존 Jobscord API 연결, 나머지 미구현) ──
-function vFiles() {
-  const tabs = [
-    ["git", "내 GitHub 레포"],
-    ["notes", "회의록·대화 요약 (미구현)"],
-    ["shared", "팀 공유 파일 (미구현)"],
+function closeModal() {
+  if (!$("#layer").innerHTML) return;
+  $("#layer").innerHTML = "";
+  $("#root").inert = false;
+  (modalBack?.isConnected ? modalBack : (modalBackSel && $(modalBackSel)) || $("h1"))?.focus();
+}
+const CANCEL = `<button type="button" class="btn gh" data-a="close">취소</button>`;
+
+// 버튼을 누르는 동안 두 번 눌리지 않게 막고, 실패하면 창이나 알림에 이유를 보여 준다.
+async function busy(btn, work) {
+  if (btn?.disabled) return;
+  if (btn) btn.disabled = true;
+  try {
+    await work();
+  } catch (err) {
+    if (!(err instanceof ApiError)) console.error(err);
+    const text = err instanceof ApiError ? err.message : "요청을 처리하지 못했습니다. 다시 시도해 주세요.";
+    const slot = $("#m-err");
+    if (slot) slot.textContent = text; else if (state.screen === "app") toast(text);
+  } finally {
+    if (btn?.isConnected) btn.disabled = false;
+  }
+}
+
+// ───────── 로그인 전, 초대 화면 ─────────
+
+const loginUrl = () => "/Account/Login" + (["invite", "approve"].includes(state.view) ? `?returnUrl=${encodeURIComponent("/" + location.hash)}` : "");
+const outTop = () => `<header class="obtop"><a class="brand" href="#workspaces">${logo(26)}Puzzle</a><span class="sp"></span>${state.screen === "app"
+  ? `<span class="row">${av(state.me, "s")}${esc(nameOf(state.me))}</span><form method="post" action="/Account/Logout"><button class="btn gh sm">로그아웃</button></form>` : ""}</header>`;
+const center = (t, d, b) => `<div class="obwrap">${outTop()}<main class="ob"><div class="cen"><section class="panel">${logo(40)}<h1 tabindex="-1">${esc(t)}</h1><p class="sub">${esc(d)}</p>${b}<p class="err" id="p-err" role="alert"></p></section></div></main></div>`;
+
+function vLogin() {
+  const T = [
+    [0, 0, [0, 1, -1, 0], "채팅", "chat", "#DCEBE4", "#1B2A24"], [0, 1, [0, -1, 1, -1], "회의", "mic", "#1F5C4A", "#fff"],
+    [0, 2, [0, 0, -1, 1], "문서", "doc", "#F4EAD3", "#1B2A24"], [1, 0, [1, -1, 0, 0], "일정", "cal", "#B9852B", "#1B2A24"],
+    [1, 1, [-1, 1, 0, 1], "이슈", "code", "#E1EEE6", "#1B2A24"], [1, 2, [1, 0, 0, -1], "승인", "check", "#1B2A24", "#fff"],
   ];
-
-  let body = "";
-  if (state.libTab === "git") {
-    body = `
-      <div class="row" style="margin-bottom:14px">
-        <input class="inp" id="gh-filter-input" style="max-width:340px" placeholder="레포지토리 이름으로 찾기" value="${esc(state.ghFilter)}" />
-      </div>
-      <div id="gh-repos-box"></div>`;
-  } else if (state.libTab === "notes") {
-    body = `<div class="empty"><h3>회의록·대화 요약 기능은 미구현입니다</h3><p>AI 회의록 생성 및 요약 저장 기능은 아직 구현되지 않았습니다.</p></div>`;
-  } else {
-    body = `<div class="empty"><h3>팀 공유 파일 기능은 미구현입니다</h3><p>파일 업로드 및 공유 저장소 기능은 아직 구현되지 않았습니다.</p></div>`;
-  }
-
-  return viewHead("자료실", currentWorkspace()?.name || "") + `
-    <div class="body">
-      <div class="wrap">
-        <div class="seg" role="group" aria-label="자료실 보기" style="margin-bottom:18px">
-          ${tabs.map(([k, l]) => `<button data-act="lib-tab" data-k="${k}" aria-pressed="${state.libTab === k}">${l}</button>`).join("")}
-        </div>
-        ${body}
-      </div>
-    </div>`;
+  return `<div class="land"><header class="lhd"><span class="brand">${logo(30)}Puzzle</span></header><main class="hero"><div class="copy">
+    <h1 tabindex="-1">흩어진 팀의 일을<br>한 판으로 맞춥니다</h1>
+    <p class="lead">팀 대화와 자료를 한곳에 모읍니다. 워크스페이스를 만들고 팀원과 바로 이야기를 시작하세요.</p>
+    <div class="row" style="gap:12px 16px"><a class="cta" href="${loginUrl()}">${ic("login")}Google 계정으로 계속하기</a><span style="font-size:14px;color:var(--ink2)">처음이면 같은 버튼으로 가입됩니다</span></div>
+    <p class="note2" style="color:var(--ink2)">${ic("lock", "s")}<span>로그인할 때는 이름, 이메일, 프로필 사진만 받습니다.</span></p></div>
+    <div class="stage" aria-hidden="true"><div class="boardw"><div class="board dn"><div class="tray"></div>${T.map((p) => `<div class="pc" style="left:${((p[1] * 100 - 20) / 3).toFixed(2)}%;top:${((p[0] * 100 - 20) / 2).toFixed(2)}%;--d:0s"><svg viewBox="0 0 140 140"><path d="${piece(p[2])}" fill="${p[5]}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg><span class="lb" style="color:${p[6]}">${ic(p[4])}${p[3]}</span></div>`).join("")}</div></div></div></main></div>`;
 }
 
-// ── 뷰: 설정 (실제 계정/GitHub 연동/로그아웃 연결, 언어·LLM은 미구현) ──
+const vLoginFail = () => state.arg === "expired"
+  ? center("다시 로그인해 주세요", "로그인 시간이 끝났습니다. 다시 로그인하면 이어서 쓸 수 있습니다.", `<a class="btn" href="/Account/Login">다시 로그인</a>`)
+  : center("로그인하지 못했습니다", "Google 로그인이 취소되었거나 연결이 끊겼습니다. 다시 시도해 주세요.", `<a class="btn" href="/Account/Login">다시 로그인</a>`);
+
+const TO_WS = `<a class="btn ln" href="#workspaces">워크스페이스 선택으로</a>`;
+const copyRow = (id, value, label) => `<label class="fld">${label}<span class="copyrow"><input class="inp" id="${id}" readonly value="${esc(value)}"><button type="button" class="btn ln" data-a="copy" data-v="${id}">링크 복사</button></span></label>`;
+
+function vInvite() {
+  if (!UUID.test(state.arg)) return center("잘못된 초대 링크입니다", "링크를 다시 확인하거나 PM에게 새 링크를 받아 주세요.", TO_WS);
+  if (state.screen !== "app") return center("워크스페이스에 초대받았습니다", "워크스페이스의 참여를 위해서는 로그인이 필요합니다.", `<a class="btn" href="${loginUrl()}">${ic("login", "s")}Google 계정으로 계속하기</a>`);
+  const r = state.joinReq;
+  if (!r) return center("워크스페이스에 초대받았습니다", "가입을 요청하면 PM이 확인합니다. 승인된 뒤에 대화와 자료를 볼 수 있습니다.", `<button class="btn" data-a="join">가입 요청</button>`);
+  if (r.kind === "missing") return center("잘못된 초대 링크입니다", "링크를 다시 확인하거나 PM에게 새 링크를 받아 주세요.", TO_WS);
+  if (r.kind === "closed") return center("이 초대 링크는 쓸 수 없습니다", "링크가 만료되었거나 취소되었습니다. 이미 참여 중인 워크스페이스일 수도 있습니다. 만료된 링크라면 PM에게 새 링크를 요청할 수 있습니다.", `<div class="acts"><button class="btn" data-a="newlink">새 링크 요청</button>${TO_WS}</div>`);
+  const url = `${location.origin}/#approve/${r.kind}/${r.id}`;
+  const link = copyRow("rq", url, "PM에게 보낼 승인 링크");
+  return r.kind === "join"
+    ? center("PM의 승인을 기다리고 있습니다", "아래 링크를 PM에게 보내 주세요. PM이 링크를 열어 승인하면 들어갈 수 있습니다.", `${link}<div class="acts"><button class="btn" data-a="joined">승인됐는지 확인</button>${TO_WS}</div>`)
+    : center("새 링크를 요청했습니다", "아래 링크를 PM에게 보내 주세요. PM이 승인하면 24시간 동안 쓸 수 있는 새 초대 링크가 만들어집니다.", `${link}<div class="acts">${TO_WS}</div>`);
+}
+
+function vApprove() {
+  const [kind, id] = state.arg.split("/");
+  if (!["join", "link"].includes(kind) || !UUID.test(id || "")) return center("잘못된 승인 링크입니다", "보낸 사람에게 링크를 다시 받아 주세요.", TO_WS);
+  if (state.screen !== "app") return center("로그인이 필요합니다", "PM 계정으로 로그인하면 요청을 승인할 수 있습니다.", `<a class="btn" href="${loginUrl()}">${ic("login", "s")}Google 계정으로 계속하기</a>`);
+  if (state.newLink) return center("새 초대 링크를 만들었습니다", "24시간 동안 쓸 수 있습니다. 요청한 사람에게 보내 주세요.", `${copyRow("nl", state.newLink, "초대 링크")}<div class="acts">${TO_WS}</div>`);
+  return kind === "join"
+    ? center("가입 요청을 승인할까요?", "승인하면 요청한 사람이 바로 워크스페이스에 들어옵니다. 요청한 사람의 이름은 승인한 뒤에 표시되므로, 이 링크를 직접 보낸 사람이 누구인지 먼저 확인해 주세요.", `<div class="acts"><button class="btn" data-a="approve">승인</button>${TO_WS}</div>`)
+    : center("새 초대 링크를 만들까요?", "만료된 링크를 받은 사람이 새 링크를 요청했습니다. 승인하면 24시간 동안 쓸 수 있는 링크가 만들어집니다.", `<div class="acts"><button class="btn" data-a="approve">새 링크 만들기</button>${TO_WS}</div>`);
+}
+
+function vWorkspaces() {
+  const row = (w, sub, go) => `<button class="wsrow" data-a="ws" data-v="${w.id}">${logo(38, w.done ? "#68756F" : wsColor(w.id))}<span class="t2"><b>${esc(w.name)}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${badge(state.unread.get("ws:" + w.id))}<span class="go">${go} ${ic("chevR", "s")}</span></button>`;
+  return `<div class="obwrap">${outTop()}<main class="ob"><div class="obin"><h1 tabindex="-1">워크스페이스 선택</h1><p style="color:var(--ink2)">들어갈 팀을 고르거나 새로 만드세요.</p><div class="obg">
+    <section class="panel"><h2>참여 중</h2>${state.workspaces.map((w) => row(w, "", "들어가기")).join("") || `<p class="sub">아직 참여한 워크스페이스가 없습니다.</p>`}<div class="acts"><a class="btn ln" href="#wsnew">${ic("plus", "s")}새 워크스페이스 만들기</a></div></section>
+    <div class="stack"><section class="panel"><h2>초대 링크로 참여</h2><p class="sub">받은 링크를 브라우저에서 열거나 여기에 붙여 넣으세요.</p><form data-f="paste-invite" novalidate>${field("pi", "초대 링크", `<input class="inp" id="pi" autocomplete="off" placeholder="${esc(location.origin)}/#invite/…">`)}<div class="acts"><button class="btn ln">링크 열기</button></div></form></section>
+    ${state.archives.length ? `<section class="panel"><h2>완료한 워크스페이스</h2><p class="sub">대화를 볼 수만 있습니다.</p>${state.archives.map((w) => row(w, w.category, "보기")).join("")}</section>` : ""}</div>
+  </div></div></main></div>`;
+}
+
+const vWsNew = () => `<div class="obwrap">${outTop()}<main class="ob"><div class="obin" style="max-width:620px"><h1 tabindex="-1">새 워크스페이스</h1><p style="color:var(--ink2)">만든 사람이 PM이 됩니다. 팀원은 만든 뒤에 초대합니다.</p>
+  <form class="panel" data-f="ws-create" novalidate><div class="stack">
+    ${field("wn", "워크스페이스 이름", `<input class="inp" id="wn" maxlength="50" placeholder="예: 캡스톤 프로젝트" autocomplete="off">`)}
+    ${field("wr", "GitHub 저장소 주소 (선택)", `<input class="inp" id="wr" type="url" maxlength="500" placeholder="https://github.com/팀/저장소" autocomplete="off">`)}
+  </div><p class="err" id="p-err" role="alert"></p><div class="mact"><a class="btn gh" href="#workspaces">취소</a><button class="btn">워크스페이스 만들기</button></div></form></div></main></div>`;
+
+// ───────── 본문 화면 ─────────
+
+const doneNote = () => currentWs()?.done ? `<div style="padding:12px 28px 0"><div class="note">${ic("lock", "s")}<span class="t">완료된 워크스페이스입니다. 보기만 할 수 있습니다.</span></div></div>` : "";
+const soon = (title, desc) => () => doneNote() + head(title) + `<div class="body">${empty(`${title} 기능은 준비 중입니다.`, desc)}</div>`;
+
+function vChat() {
+  const ws = currentWs();
+  if (!ws) return head("팀 대화") + `<div class="body">${empty("참여 중인 워크스페이스가 없습니다.", "새로 만들거나 받은 초대 링크로 참여해 주세요.", `<a class="btn sm" href="#wsnew">새 워크스페이스 만들기</a><a class="btn ln sm" href="#workspaces">초대 링크로 참여</a>`)}</div>`;
+  const repo = ws.repositoryUrl ? `<a class="repo-link" href="${esc(ws.repositoryUrl)}" target="_blank" rel="noopener">${ic("code", "s")}${esc(ws.repositoryUrl.replace(/^https?:\/\//i, ""))}<span class="sr"> (새 탭)</span></a>` : "";
+  return doneNote() + head("팀 대화", "", repo + `<button class="btn ln" data-a="dm" data-v="">1:1 메시지</button>`) + `<div class="cgrid"><section class="ccol" aria-label="팀 대화">
+    ${ws.done ? "" : `<div id="conn" style="flex:none">${connNote()}</div>`}
+    <div class="msgs" id="msgs" data-key="ws:${ws.id}" tabindex="0" aria-label="대화 내용">${loading}</div>
+    ${ws.done ? "" : `<div class="cmp"><form class="cbar" data-f="chat"><label class="sr" for="chat-input">메시지</label><input class="inp" id="chat-input" maxlength="2000" placeholder="메시지 입력…" autocomplete="off"><button class="send" aria-label="메시지 보내기">${ic("send")}</button></form></div>`}
+  </section></div>`;
+}
+
+function reposHtml() {
+  if (githubState() !== "ok") return empty(githubState() === "again" ? "GitHub를 다시 연결해 주세요." : "GitHub가 연결되지 않았습니다.", "연결하면 내 저장소를 여기에서 볼 수 있습니다.", `<a class="btn sm" href="#settings">설정에서 연결</a>`);
+  const r = state.repos;
+  if (!r) return loading;
+  if (r.error) return empty("저장소를 불러오지 못했습니다.", r.error, `<button class="btn ln sm" data-a="repos">다시 시도</button>`);
+  const q = state.repoFilter.trim().toLowerCase(), list = r.repos.filter((x) => x.full_name.toLowerCase().includes(q));
+  if (!list.length) return q ? empty("검색 결과가 없습니다.", "다른 이름으로 찾아보세요.") : empty("저장소가 없습니다.", "GitHub에 저장소를 만들면 여기에 표시됩니다.");
+  return `<div class="gh-repos" style="margin-top:0">${list.map((x) => `<a class="repo-card" href="${esc(x.html_url)}" target="_blank" rel="noopener"><span class="repo-name" title="${esc(x.full_name)}">${esc(x.full_name)}</span><span class="repo-desc">${esc(x.description || "설명 없음")}</span><span class="repo-meta"><span class="pill">${x.private ? "비공개" : "공개"}</span>${x.language ? `<span>${esc(x.language)}</span>` : ""}<span>${new Date(x.updated_at).toLocaleDateString("ko-KR")} 수정</span></span></a>`).join("")}</div>`;
+}
+
+const vLibrary = () => doneNote() + head("자료실") + `<div class="body"><div class="row gap" style="gap:12px">
+  <div class="seg" role="group" aria-label="자료 종류">${[["docs", "회의록·요약"], ["repos", "내 저장소"], ["files", "공유 파일"]].map(([k, t]) => `<button data-a="lib" data-v="${k}" aria-pressed="${state.lib === k}">${t}</button>`).join("")}</div>
+  ${state.lib === "repos" && githubState() === "ok" ? `<label style="flex:1 1 200px;max-width:340px"><span class="sr">저장소 검색</span><input class="inp" id="repo-q" type="search" value="${esc(state.repoFilter)}" placeholder="저장소 이름 검색"></label>` : ""}</div>
+  <div id="lib">${state.lib === "repos" ? reposHtml() : state.lib === "docs" ? empty("회의록과 요약은 준비 중입니다.", "승인한 회의록과 대화 요약을 이곳에 모을 예정입니다.") : empty("공유 파일은 준비 중입니다.", "팀 파일을 올리고 내려받는 기능을 만들고 있습니다.")}</div></div>`;
+
+async function loadRepos() {
+  if (githubState() !== "ok") return;
+  if (!state.repos || state.repos.error) {
+    state.repos = null;
+    if ($("#lib")) $("#lib").innerHTML = reposHtml();
+    try { state.repos = await api("/api/github/repos"); } catch (err) { state.repos = { error: err.message }; }
+  }
+  if (state.view === "library" && state.lib === "repos") $("#lib").innerHTML = reposHtml();
+}
+
 function vSettings() {
-  const gh = state.github;
-  const ws = currentWorkspace();
-
-  return viewHead("설정", "계정 및 연동 설정") + `
-    <div class="body">
-      <div class="wrap">
-        <div class="setg">
-          <section class="panel">
-            <h2>내 계정 및 연동</h2>
-            <p class="sub">현재 로그인된 계정과 외부 서비스 연동 상태입니다.</p>
-            <ul style="list-style:none;margin:0;padding:0">
-              <li class="acc">
-                ${avatarHtml(state.me)}
-                <span class="t2">
-                  <b>${esc(displayName(state.me))}</b>
-                  <span style="color:var(--teT)">${esc(state.me?.login || "")}</span>
-                </span>
-                <span class="pill ok">로그인됨</span>
-              </li>
-              <li class="acc">
-                <span class="ai" style="--c:var(--teL)">${ic("code")}</span>
-                <span class="t2">
-                  <b>GitHub</b>
-                  <span style="color:${gh?.connected ? "var(--teT)" : "var(--mut)"}">
-                    ${gh?.connected ? `@${esc(gh.username || "GitHub")} 계정으로 연동됨` : "연동된 GitHub 계정이 없습니다"}
-                  </span>
-                </span>
-                ${gh?.connected
-                  ? `<button class="btn ln sm" data-act="gh-unlink">연동 해제</button>`
-                  : `<a class="btn sm" href="/Account/Link/GitHub">GitHub 연동하기</a>`}
-              </li>
-            </ul>
-            ${ws ? `
-              <div style="margin-top:16px;padding-top:14px;border-top:1px solid var(--line)">
-                <div class="row" style="justify-content:space-between">
-                  <span class="t2">
-                    <b style="font-size:14px">현재 워크스페이스 연동 레포 (${esc(ws.name)})</b>
-                    <span>${ws.repositoryUrl ? esc(ws.repositoryUrl) : "연동된 레포지토리 없음"}</span>
-                  </span>
-                  <button class="btn ln sm" data-act="modal-open" data-modal="ws-repo">${ws.repositoryUrl ? "수정" : "설정"}</button>
-                </div>
-              </div>` : ""}
-          </section>
-
-          <section class="panel">
-            <h2>로그아웃</h2>
-            <p class="sub">현재 세션에서 로그아웃하고 로그인 화면으로 돌아갑니다.</p>
-            <form method="post" action="/Account/Logout">
-              <button class="btn ln" type="submit">${ic("logout", "s")}로그아웃</button>
-            </form>
-          </section>
-
-          <section class="panel">
-            <h2>사용 언어 · AI 모델</h2>
-            <p class="sub">다국어 UI/번역 및 워크스페이스 LLM 제공자 설정은 아직 구현되지 않았습니다.</p>
-            <span class="pill">미구현</span>
-          </section>
-        </div>
-      </div>
-    </div>`;
+  const ws = currentWs(), gh = githubState(), lang = state.settings?.language;
+  return doneNote() + head(lang === "en" ? "Settings" : "설정") + `<div class="body"><div class="setg">
+    <section class="panel"><h2>내 계정</h2><div class="acc">${av(state.me)}<span class="t2"><b>${esc(nameOf(state.me))}</b><span>${esc(state.me.login)}</span></span></div>
+      <div class="acc"><span class="t2"><b>로그아웃</b><span>이 기기에서 나갑니다</span></span><form method="post" action="/Account/Logout"><button class="btn ln sm">로그아웃</button></form></div>
+      <div class="acc"><span class="t2"><b>회원 탈퇴</b><span>개인 연결과 프로필이 삭제됩니다</span></span><button class="btn ln sm" style="color:var(--redT)" data-a="quit">탈퇴하기</button></div></section>
+    <section class="panel"><h2>외부 계정</h2><p class="sub">내 계정 권한은 여기에서만 연결하고 끊습니다.</p>
+      <div class="acc"><span class="t2"><b>Google 캘린더와 문서</b><span>${googleOn() ? "연결됨" : "로그인과는 별개입니다. 연결 기능을 준비하고 있습니다"}</span></span>${googleOn() ? `<span class="pill ok">연결됨</span>` : `<span class="pill">준비 중</span>`}</div>
+      <div class="acc"><span class="t2"><b>GitHub</b><span>${gh === "none" ? "내 저장소를 볼 수 있습니다" : gh === "again" ? "권한이 없어 다시 연결해야 합니다" : `${esc(state.github.username || "")} 연결됨`}</span></span>${gh === "ok" ? `<button class="btn ln sm" data-a="unlink" aria-label="GitHub 연결 끊기">연결 끊기</button>` : `<a class="btn sm" href="/Account/Link/GitHub">${gh === "again" ? "다시 연결" : "연결하기"}</a>`}</div></section>
+    <section class="panel"><h2>언어</h2><p class="sub">지금은 메뉴 이름만 바뀝니다. 나머지 번역은 준비 중입니다.</p>${lang ? `<div class="seg" role="group" aria-label="언어">${[["ko", "한국어"], ["en", "English"]].map(([k, t]) => `<button data-a="lang" data-v="${k}" aria-pressed="${lang === k}">${t}</button>`).join("")}</div>` : `<p class="sub m0">설정을 불러오지 못했습니다. <button class="btn tx" data-a="settings">다시 시도</button></p>`}</section>
+    ${ws ? `<section class="panel"><h2>워크스페이스</h2><div class="acc"><span class="t2"><b>AI 모델</b><span>Qwen4 (로컬 AI)</span></span></div><div class="acc"><span class="t2"><b>멤버와 프로젝트 관리</b><span>${esc(ws.name)}</span></span><a class="btn ln sm" href="#manage">관리 열기</a></div></section>` : ""}
+  </div></div>`;
 }
 
-// ── 모달 (워크스페이스 생성 / 초대 코드 참가 / 레포 연동) ──
-function renderModal() {
-  const layer = $("#layer");
-  if (!layer) return;
-  if (!state.modal) {
-    layer.innerHTML = "";
-    return;
-  }
-
-  let content = "";
-  if (state.modal === "ws-create") {
-    content = `
-      <h2 id="md-h">새 워크스페이스 만들기</h2>
-      <p class="sub">팀이 함께 채팅할 새 워크스페이스를 만듭니다.</p>
-      <form id="form-ws-create" class="stack">
-        <label class="fld">워크스페이스 이름
-          <input class="inp" id="create-name" maxlength="50" placeholder="예: 개발팀" required autocomplete="off" />
-        </label>
-        <label class="fld">연동 레포지토리 주소 (선택)
-          <input class="inp" id="create-repo" type="url" maxlength="500" placeholder="https://github.com/owner/repo" autocomplete="off" />
-        </label>
-        <p class="err" id="modal-err">${esc(state.modalError)}</p>
-        <div class="acts" style="justify-content:flex-end;margin-top:4px">
-          <button type="button" class="btn gh sm" data-act="modal-x">취소</button>
-          <button type="submit" class="btn sm">${ic("check", "s")}만들기</button>
-        </div>
-      </form>`;
-  } else if (state.modal === "ws-join") {
-    content = `
-      <h2 id="md-h">초대 코드로 참가</h2>
-      <p class="sub">팀원에게 받은 워크스페이스 초대 코드(UUID)를 입력하세요.</p>
-      <form id="form-ws-join" class="stack">
-        <label class="fld">초대 코드
-          <input class="inp" id="join-id" placeholder="xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx" required autocomplete="off" />
-        </label>
-        <p class="err" id="modal-err">${esc(state.modalError)}</p>
-        <div class="acts" style="justify-content:flex-end;margin-top:4px">
-          <button type="button" class="btn gh sm" data-act="modal-x">취소</button>
-          <button type="submit" class="btn sm">${ic("check", "s")}참가하기</button>
-        </div>
-      </form>`;
-  } else if (state.modal === "ws-repo") {
-    const ws = currentWorkspace();
-    content = `
-      <h2 id="md-h">연동 레포지토리 설정</h2>
-      <p class="sub">비워 두고 저장하면 레포지토리 연동이 해제됩니다.</p>
-      <form id="form-ws-repo" class="stack">
-        <label class="fld">레포지토리 주소
-          <input class="inp" id="repo-url-input" type="url" maxlength="500" placeholder="https://github.com/owner/repo" value="${esc(ws?.repositoryUrl || "")}" autocomplete="off" />
-        </label>
-        <p class="err" id="modal-err">${esc(state.modalError)}</p>
-        <div class="acts" style="justify-content:flex-end;margin-top:4px">
-          <button type="button" class="btn gh sm" data-act="modal-x">취소</button>
-          <button type="submit" class="btn sm">${ic("check", "s")}저장</button>
-        </div>
-      </form>`;
-  }
-
-  layer.innerHTML = `<div class="mwrap" data-act="modal-bg"><div class="modal" role="dialog" aria-modal="true" aria-labelledby="md-h">${content}</div></div>`;
-  const firstInput = layer.querySelector("input");
-  if (firstInput) firstInput.focus();
+function vManage() {
+  const ws = currentWs();
+  if (!ws) return vChat();
+  const list = state.members.get(ws.id), pm = isPm(), known = state.pm.has(ws.id);
+  const members = list === undefined ? loading
+    : list === null ? empty("멤버를 불러오지 못했습니다.", "잠시 뒤 다시 시도해 주세요.", `<button class="btn ln sm" data-a="wsinfo">다시 시도</button>`)
+      : list.map((m) => { const me = m.id === state.me.id; return `<div class="li">${av(m)}<span class="t2"><b>${esc(nameOf(m))}${me ? " (나)" : ""}</b></span>${me && pm ? `<span class="pill co">PM</span>` : !me && pm ? `<button class="btn gh sm" data-a="pmgive" data-v="${m.id}" aria-label="${esc(nameOf(m))}에게 PM 넘기기">PM 넘기기</button>` : ""}</div>`; }).join("");
+  const repo = `<section class="panel"><h2>GitHub 저장소</h2><form data-f="repo" novalidate>${field("rp", "저장소 주소", `<input class="inp" id="rp" type="url" maxlength="500" value="${esc(ws.repositoryUrl || "")}" placeholder="https://github.com/팀/저장소" autocomplete="off">`)}<p class="sub" style="margin:8px 0 0">비워 두고 저장하면 연결이 해제됩니다.</p><div class="acts"><button class="btn ln">저장</button></div></form></section>`;
+  const right = ws.done ? "" : `<div class="stack">${pm ? `<section class="panel"><h2>가입 요청</h2><p class="sub">초대받은 사람이 보낸 승인 링크를 붙여 넣으세요. 요청 목록은 준비 중입니다.</p><form data-f="paste-approve" novalidate>${field("pa", "승인 링크", `<input class="inp" id="pa" autocomplete="off" placeholder="${esc(location.origin)}/#approve/…">`)}<div class="acts"><button class="btn ln">요청 확인</button></div></form></section>`
+    : known ? `<section class="panel"><h2>관리 권한</h2><p class="sub m0">초대, 가입 승인, 프로젝트 완료는 PM만 할 수 있습니다.</p></section>` : ""}${repo}${pm ? `<section class="panel"><h2>프로젝트 완료</h2><p class="sub">완료하면 모두 보기만 할 수 있습니다. 다시 여는 기능은 아직 없습니다.</p><button class="btn ln" data-a="finish">프로젝트 완료하기</button></section>` : ""}</div>`;
+  return doneNote() + head("워크스페이스 관리", ws.name, pm ? `<button class="btn" data-a="invite">${ic("users", "s")}팀원 초대</button>` : "")
+    + `<div class="body"><div class="setg"><section class="panel"><h2>멤버${list ? ` ${list.length}명` : ""}</h2>${members}</section>${right}</div></div>`;
 }
 
-// ───────────────────────── 렌더링 & 라우팅 ─────────────────────────
-
-const VIEW_RENDERERS = {
+const VIEWS = {
   chat: vChat,
-  dm: vDm,
-  meet: () => unimplementedView("회의", "음성 회의, 실시간 자막, 회의 종료 후 자동 요약 기능은 아직 구현되지 않았습니다."),
-  schedule: () => unimplementedView("일정표", "팀·개인 일정 통합 조회 및 Google Calendar 연동 기능은 아직 구현되지 않았습니다."),
-  goals: () => unimplementedView("목표 달성 대시보드", "팀 목표 설정, AI 역할 분배 및 Todo 자동 체크 기능은 아직 구현되지 않았습니다."),
-  files: vFiles,
-  portfolio: () => unimplementedView("포트폴리오", "워크스페이스별 기여 기록 및 개인 포트폴리오 기능은 아직 구현되지 않았습니다."),
+  meetings: soon("회의", "음성 회의와 자막, 회의록 정리 기능을 만들고 있습니다."),
+  calendar: soon("일정표", "팀과 개인 일정을 함께 보고 Google Calendar와 동기화하는 기능을 만들고 있습니다."),
+  goals: soon("목표", "팀 목표를 세우고 할 일을 나누는 기능을 만들고 있습니다."),
+  library: vLibrary,
+  portfolio: soon("포트폴리오", "프로젝트에서 한 일을 모아 보여 주는 기능을 만들고 있습니다."),
   settings: vSettings,
-  contacts: () => unimplementedView("연락처", "Gmail 기반 친구 추가 및 연락처 관리 기능은 아직 구현되지 않았습니다. 1:1 대화는 상단 DM 메뉴에서 이용할 수 있습니다."),
+  manage: vManage,
 };
+const FULL = { workspaces: vWorkspaces, wsnew: vWsNew, invite: vInvite, approve: vApprove };
+
+// ───────── 그리기와 주소 ─────────
+
+function render() {
+  const root = $("#root");
+  if (state.screen === "loading") root.innerHTML = `<div class="screen-center" role="status"><span class="spin lg"></span><span class="sr">불러오는 중…</span></div>`;
+  else if (state.screen === "error") root.innerHTML = center("서버에 문제가 생겼습니다", "잠시 뒤 다시 시도해 주세요.", `<button class="btn" data-a="boot">다시 시도</button>`);
+  else if (state.screen === "out") root.innerHTML = state.view === "invite" ? vInvite() : state.view === "approve" ? vApprove() : state.view === "loginfail" ? vLoginFail() : vLogin();
+  else if (FULL[state.view]) root.innerHTML = FULL[state.view]();
+  else {
+    if (!$("#app")) root.innerHTML = `<div class="app" id="app"><header class="side" id="top"></header><main class="main"><div id="view" style="flex:1;min-height:0;display:flex;flex-direction:column"></div></main><section class="drw" id="drw" role="dialog" aria-labelledby="dh" inert></section><button class="fab" id="fab" data-a="drw" data-v="ai"></button></div>`;
+    renderTop();
+    renderView();
+    renderDrawer();
+  }
+}
 
 function renderView() {
   const v = $("#view");
   if (!v) return;
-  const renderer = VIEW_RENDERERS[state.view] || vChat;
-  v.innerHTML = renderer();
+  // 쓰던 글이 화면을 다시 그릴 때 사라지지 않게 한다.
+  const keep = [...v.querySelectorAll("input[id]")].filter((i) => i.value !== i.defaultValue).map((i) => [i.id, i.value]);
+  const same = v.dataset.for === state.view + state.wsId, focus = v.contains(document.activeElement) ? selectorOf(document.activeElement) : "";
+  const scroll = $(".body", v)?.scrollTop || 0;
+  v.innerHTML = VIEWS[state.view]();
+  v.dataset.for = state.view + state.wsId;
+  $("#app").classList.toggle("vchat", state.view === "chat" && !!currentWs() && !currentWs().done);
+  if (same) {
+    keep.forEach(([id, value]) => { const i = $("#" + id, v); if (i) i.value = value; });
+    if ($(".body", v)) $(".body", v).scrollTop = scroll;
+    if (focus) $(focus, v)?.focus();
+  }
+  const key = $("#msgs")?.dataset.key;
+  if (key) renderMsgs(key, true);
 }
 
-function render() {
-  const root = $("#root");
-  if (!root) return;
+function readHash() {
+  let raw = location.hash.slice(1);
+  try { raw = decodeURIComponent(raw); } catch { /* 잘못된 주소는 그대로 쓴다 */ }
+  const [name, ...rest] = raw.split("/");
+  state.view = name;
+  state.arg = rest.join("/");
+}
 
-  if (state.screen === "loading") {
-    root.innerHTML = `<div class="screen-center"><span class="spin lg"></span></div>`;
-    return;
-  }
-
-  if (state.screen === "login") {
-    if (!$("#board")) {
-      root.innerHTML = vLogin();
-      setLoginPhase("sc");
-      clearTimeout(loginTimer);
-      loginTimer = setTimeout(() => setLoginPhase("as"), 450);
+function route() {
+  const before = state.view + "/" + state.arg;
+  readHash();
+  if (state.screen === "loading") return;
+  if (state.screen === "app") {
+    if (!Object.hasOwn(VIEWS, state.view) && !Object.hasOwn(FULL, state.view)) state.view = "workspaces";
+    state.wsm = false;
+    if (before !== state.view + "/" + state.arg) {
+      state.joinReq = null;
+      state.newLink = "";
     }
-    renderModal();
-    return;
   }
-
-  if (!$("#app")) {
-    root.innerHTML = shellHtml();
-  }
-  const app = $("#app");
-  app.classList.toggle("drw-open", state.drwOpen);
-  const drw = $("#drw");
-  if (drw) drw.inert = !state.drwOpen;
-
-  renderFab();
-  renderSide();
-  renderView();
-  renderModal();
-}
-
-async function loadActiveViewData() {
+  render();
+  $("h1")?.focus({ preventScroll: true });
   if (state.screen !== "app") return;
-
-  if (state.view === "chat") {
-    const ws = currentWorkspace();
-    if (!ws) return;
-    clearUnread(`ws:${ws.id}`);
-    renderMembersBar();
-    loadWorkspaceMembers(ws.id);
-    const targetWsId = ws.id;
-    await loadHistory(
-      () => rtcApi(`/api/messages/workspace/${targetWsId}?limit=50`),
-      () => state.view === "chat" && state.wsId === targetWsId
-    );
-  } else if (state.view === "dm") {
-    try { await loadUsers(); } catch { /* 기존 목록 사용 */ }
-    if (state.view !== "dm") return;
-    const others = otherUsers();
-    if (others.length > 0 && (!state.dmUserId || !others.some((u) => u.id === state.dmUserId))) {
-      state.dmUserId = others[0].id;
-      renderView();
-    }
-    renderDmChips();
-    if (!state.dmUserId) return;
-    const targetUserId = state.dmUserId;
-    clearUnread(`dm:${targetUserId}`);
-    await loadHistory(
-      () => rtcApi(`/api/messages/dm/${targetUserId}?limit=50`),
-      () => state.view === "dm" && state.dmUserId === targetUserId
-    );
-  } else if (state.view === "files" && state.libTab === "git") {
-    await loadGitHubRepos();
+  if (VIEWS[state.view] && state.wsId && !state.members.get(state.wsId)) loadWsInfo(state.wsId);
+  else if (state.view === "manage" && state.wsId) loadWsInfo(state.wsId);
+  if (state.view === "chat" && state.wsId) {
+    state.unread.delete("ws:" + state.wsId);
+    renderTop();
+    loadThread("ws:" + state.wsId);
   }
+  if (state.view === "library" && state.lib === "repos") loadRepos();
 }
 
-function syncViewFromHash() {
-  const h = location.hash.slice(1);
-  state.view = VIEW_RENDERERS[h] ? h : "chat";
+const go = (h) => { if (location.hash === "#" + h) route(); else location.hash = h; };
+
+function enterWs(id) {
+  state.wsId = id;
+  state.wsm = false;
+  if (!currentWs()?.done) try { localStorage.setItem("puzzle.ws", id); } catch { /* 저장소를 쓸 수 없음 */ }
+  go(["workspaces", "wsnew", "invite", "approve"].includes(state.view) || currentWs()?.done ? "chat" : state.view);
 }
 
-function go(viewName) {
-  state.wsmOpen = false;
-  if (location.hash.slice(1) === viewName) {
-    state.view = viewName;
-    renderSide();
+// ───────── 초대 ─────────
+
+const inviteUrl = (id) => `${location.origin}/#invite/${id}`;
+
+function inviteModal() {
+  const inv = state.invites.get(state.wsId);
+  openModal("팀원 초대", `<p class="sub">링크를 받은 사람이 가입을 요청하면 PM이 승인합니다.</p>${inv
+    ? `${copyRow("il", inviteUrl(inv.id), "초대 링크")}<p class="sub" style="margin:8px 0 0">${esc(untilFmt.format(new Date(inv.expires)))}까지 쓸 수 있습니다.</p>`
+    : field("iv", "링크 사용 기간", `<select class="inp" id="iv"><option value="1">24시간</option><option value="3" selected>3일</option><option value="7">7일</option></select>`)}`,
+  inv ? `<button type="button" class="btn gh" style="color:var(--redT)" data-a="invite-cancel">링크 취소</button><button type="button" class="btn" data-a="close">닫기</button>` : CANCEL + `<button class="btn">링크 만들기</button>`, inv ? "" : "invite");
+}
+
+async function requestInvite(link) {
+  const id = state.arg.match(UUID)[0];
+  try {
+    const res = await api(`/api/invites/${id}/${link ? "reissue" : "join"}-requests`, { method: "POST" });
+    state.joinReq = { kind: link ? "link" : "join", id: res.request_id };
+  } catch (err) {
+    if (err.status === 404) state.joinReq = { kind: "missing" };
+    else if (err.status === 409 && !link) state.joinReq = { kind: "closed" };
+    else if (err.status === 409) throw new ApiError(409, "", "새 링크를 요청할 수 없습니다. PM이 취소한 링크이거나 이미 참여 중인 워크스페이스입니다.");
+    else throw err;
+  }
+  render();
+  $("h1")?.focus();
+}
+
+// 승인 링크에는 워크스페이스가 적혀 있지 않다. 내가 PM인 곳 중 요청이 있는 곳에서만 승인된다.
+async function approveRequest() {
+  const [kind, id] = state.arg.split("/");
+  const mine = [];
+  for (const w of state.workspaces) if (await checkPm(w.id)) mine.push(w);
+  if (!mine.length) throw new ApiError(403, "", "PM만 승인할 수 있습니다.");
+  for (const w of mine) {
+    let res;
+    try {
+      res = await api(`/api/workspaces/${w.id}/${kind === "join" ? "join" : "reissue"}-requests/${id}/approve`, { method: "POST" });
+    } catch (err) {
+      if (err.status === 409) continue;
+      throw err;
+    }
+    if (kind === "link") {
+      state.newLink = inviteUrl(res.invite_id);
+      render();
+      return $("h1")?.focus();
+    }
+    const list = await api(`/api/workspaces/${w.id}/members`).catch(() => null);
+    if (list) {
+      state.members.set(w.id, list);
+      list.forEach((m) => state.users.set(m.id, m));
+    }
+    const who = state.users.get(res.user_id);
+    state.wsId = w.id;
+    go("manage");
+    return toast(who ? `${nameOf(who)} 님의 가입을 승인했습니다.` : "가입을 승인했습니다.");
+  }
+  throw new ApiError(409, "", "승인할 요청이 없습니다. 이미 승인했거나 초대 링크가 만료되었을 수 있습니다.");
+}
+
+// ───────── 누르기, 입력, 보내기 ─────────
+
+const ACTIONS = {
+  boot,
+  go: (v) => go(v),
+  close: closeModal,
+  recon: () => connectHub(),
+  reload: (v) => loadThread(v),
+  settings: () => loadSettings(),
+  wsinfo: () => loadWsInfo(state.wsId),
+  repos: () => loadRepos(),
+  ws: (v) => enterWs(v),
+  wsm() { state.wsm = !state.wsm; renderTop(); },
+  drw(v) {
+    const was = state.drw;
+    state.drw = v === was ? "" : v;
+    renderTop();
+    renderDrawer();
+    if (state.drw) {
+      $("#dh").focus();
+      openThreads().filter((k) => k.startsWith("dm:")).forEach((k) => { state.unread.delete(k); loadThread(k); });
+      renderTop();
+    } else (was === "ct" ? $(".ctb") : $("#fab"))?.focus();
+  },
+  cttab(v) { state.ctTab = v; state.dmId = null; renderDrawer(); $(`[data-a=cttab][data-v=${v}]`)?.focus(); },
+  dm: (v) => openDm(v),
+  lib(v) { state.lib = v; renderView(); if (v === "repos") loadRepos(); },
+  async copy(v) {
+    const input = $("#" + v);
+    try {
+      await navigator.clipboard.writeText(input.value);
+      toast("링크를 복사했습니다.");
+    } catch {
+      input.select();
+      toast("링크를 선택했습니다. 직접 복사해 주세요.");
+    }
+  },
+  join: (v, b) => pageBusy(b, () => requestInvite(false)),
+  newlink: (v, b) => pageBusy(b, () => requestInvite(true)),
+  approve: (v, b) => pageBusy(b, approveRequest),
+  joined: (v, b) => pageBusy(b, async () => {
+    const before = new Set(state.workspaces.map((w) => w.id));
+    await Promise.all([loadWorkspaces(), loadUsers()]);
+    const added = state.workspaces.find((w) => !before.has(w.id));
+    if (!added) throw new ApiError(0, "", "아직 승인되지 않았습니다. 승인된 뒤 다시 눌러 주세요.");
+    await joinRoom(added.id);
+    enterWs(added.id);
+    toast(`‘${added.name}’에 들어왔습니다.`);
+  }),
+  invite() { state.wsm = false; renderTop(); inviteModal(); },
+  "invite-cancel": (v, b) => busy(b, async () => {
+    await api(`/api/workspaces/${state.wsId}/invites/${state.invites.get(state.wsId).id}`, { method: "DELETE" });
+    state.invites.delete(state.wsId);
+    closeModal();
+    toast("초대 링크를 취소했습니다.");
+  }),
+  pmgive(v) {
+    const name = nameOf(state.users.get(v));
+    openModal(`${name} 님에게 PM을 넘길까요?`, `<p class="sub">PM은 한 명입니다. 넘기면 나는 일반 멤버가 되고 초대와 승인 관리를 할 수 없습니다.</p>`, CANCEL + `<button class="btn" data-a="pmgive-ok" data-v="${v}">PM 넘기기</button>`);
+  },
+  "pmgive-ok": (v, b) => busy(b, async () => {
+    await api(`/api/workspaces/${state.wsId}/pms`, { method: "PUT", body: { user_ids: [v] } });
+    state.pm.set(state.wsId, false);
+    renderTop();
     renderView();
-    loadActiveViewData();
-  } else {
-    location.hash = viewName;
-  }
-}
+    closeModal();
+    toast(`${nameOf(state.users.get(v))} 님이 PM이 되었습니다.`);
+  }),
+  finish: () => openModal("프로젝트를 완료할까요?", `<p class="sub">모든 멤버가 보기만 할 수 있게 됩니다. <b>다시 여는 기능이 아직 없어 지금은 되돌릴 수 없습니다.</b></p>${field("fc", "분류", `<input class="inp" id="fc" maxlength="50" placeholder="예: 수업 프로젝트" autocomplete="off">`)}`, CANCEL + `<button class="btn rd">프로젝트 완료</button>`, "finish"),
+  unlink: () => openModal("GitHub 연결을 끊을까요?", `<p class="sub">내 저장소 목록을 볼 수 없게 됩니다. 언제든 다시 연결할 수 있습니다.</p>`, CANCEL + `<button class="btn rd" data-a="unlink-ok">연결 끊기</button>`),
+  "unlink-ok": (v, b) => busy(b, async () => {
+    await api("/api/me/github", { method: "DELETE" });
+    state.github = { connected: false, username: null };
+    state.repos = null;
+    renderTop();
+    renderView();
+    closeModal();
+    toast("GitHub 연결을 끊었습니다.");
+  }),
+  async lang(v) {
+    if (state.settings.language === v) return;
+    try {
+      state.settings = await api("/api/me/settings", { method: "PATCH", body: { language: v } });
+      document.documentElement.lang = v;
+      renderTop();
+      renderView();
+    } catch (err) { toast(err.message); }
+  },
+  quit: () => openModal("정말 탈퇴할까요?", `<p class="sub">개인 연결과 프로필이 삭제되고 되돌릴 수 없습니다. 팀 대화와 기록은 남습니다.</p>`, CANCEL + `<button class="btn rd" data-a="quit-ok">회원 탈퇴</button>`),
+  "quit-ok": (v, b) => busy(b, async () => {
+    await api("/api/me", { method: "DELETE" });
+    location.href = "/";
+  }),
+};
 
-window.addEventListener("hashchange", () => {
-  if (state.screen !== "app") return;
-  state.wsmOpen = false;
-  syncViewFromHash();
-  renderSide();
-  renderView();
-  loadActiveViewData();
+// 모달이 없는 전체 화면에서는 버튼 아래에 이유를 보여 준다.
+const pageBusy = (btn, work) => busy(btn, async () => {
+  const slot = $("#p-err");
+  if (slot) slot.textContent = "";
+  try { await work(); } catch (err) {
+    if (!(err instanceof ApiError) || !$("#p-err")) throw err;
+    $("#p-err").textContent = err.message;
+  }
 });
 
-// ───────────────────────── 이벤트 핸들러 ─────────────────────────
-
-async function afterWorkspaceAdded(ws) {
-  if (!state.workspaces.some((w) => w.id === ws.id)) {
-    state.workspaces.push(ws);
-  }
-  state.modal = null;
-  state.modalError = "";
-  renderModal();
-  await joinWorkspaceGroup(ws.id);
-  openWorkspace(ws.id);
-}
-
-document.addEventListener("click", async (e) => {
-  const goBtn = e.target.closest("[data-go]");
-  if (goBtn) {
-    e.preventDefault();
-    go(goBtn.dataset.go);
-    return;
-  }
-
-  const t = e.target.closest("[data-act]");
-  if (!t) {
-    if (state.wsmOpen && !e.target.closest(".wsx")) {
-      state.wsmOpen = false;
-      renderSide();
-    }
-    return;
-  }
-
-  const act = t.dataset.act;
-  if (act === "modal-bg" && e.target !== t) return;
-
-  switch (act) {
-    case "place":
-      if (state.lp === "as") setLoginPhase("dn");
-      break;
-
-    case "wsm":
-      state.wsmOpen = !state.wsmOpen;
-      renderSide();
-      break;
-
-    case "ws-select":
-      openWorkspace(t.dataset.id);
-      break;
-
-    case "ws-copy-invite": {
-      const ws = currentWorkspace();
-      if (!ws) break;
-      state.wsmOpen = false;
-      renderSide();
-      try {
-        await navigator.clipboard.writeText(ws.id);
-        toast("초대 코드를 복사했어요. 팀원에게 전달하세요.");
-      } catch {
-        prompt("초대 코드", ws.id);
-      }
-      break;
-    }
-
-    case "modal-open":
-      state.wsmOpen = false;
-      state.modal = t.dataset.modal;
-      state.modalError = "";
-      renderSide();
-      renderModal();
-      break;
-
-    case "modal-x":
-    case "modal-bg":
-      state.modal = null;
-      state.modalError = "";
-      renderModal();
-      break;
-
-    case "open-dm":
-    case "dm-with":
-      openDm(t.dataset.id);
-      break;
-
-    case "fab":
-      state.drwOpen = !state.drwOpen;
-      render();
-      break;
-
-    case "drw-x":
-      state.drwOpen = false;
-      render();
-      break;
-
-    case "lib-tab":
-      state.libTab = t.dataset.k;
+const FORMS = {
+  chat: () => sendMessage("chat-input", "SendWorkspaceMessage", state.wsId),
+  dm: () => sendMessage("dm-input", "SendDirectMessage", state.dmId),
+  "paste-invite"() {
+    const m = $("#pi").value.match(new RegExp(`invites?/(${UUID.source})`, "i"));
+    if (!m) return fail("pi", "초대 링크를 다시 확인해 주세요.");
+    go("invite/" + m[1]);
+  },
+  "paste-approve"() {
+    const m = $("#pa").value.match(new RegExp(`approve/(join|link)/(${UUID.source})`, "i"));
+    if (!m) return fail("pa", "승인 링크를 다시 확인해 주세요.");
+    go(`approve/${m[1].toLowerCase()}/${m[2]}`);
+  },
+  "ws-create"(f, btn) {
+    const name = $("#wn").value.trim(), repo = $("#wr").value.trim();
+    if (!name) return fail("wn", "이름을 입력해 주세요.");
+    if (repo && !/^https?:\/\/\S+$/i.test(repo)) return fail("wr", "https://로 시작하는 주소를 입력해 주세요.");
+    return pageBusy(btn, async () => {
+      const ws = await api("/api/workspaces", { method: "POST", body: { name, repositoryUrl: repo || null } });
+      state.workspaces.push(ws);
+      await joinRoom(ws.id);
+      enterWs(ws.id);
+      toast("워크스페이스를 만들었습니다.");
+    });
+  },
+  repo(f, btn) {
+    const repo = $("#rp").value.trim();
+    if (repo && !/^https?:\/\/\S+$/i.test(repo)) return fail("rp", "https://로 시작하는 주소를 입력해 주세요.");
+    return busy(btn, async () => {
+      const ws = await api(`/api/workspaces/${state.wsId}/repository`, { method: "PUT", body: { repositoryUrl: repo || null } });
+      state.workspaces = state.workspaces.map((w) => w.id === ws.id ? ws : w);
       renderView();
-      if (state.libTab === "git") loadGitHubRepos();
-      break;
+      toast(ws.repositoryUrl ? "저장소 주소를 저장했습니다." : "저장소 연결을 해제했습니다.");
+    });
+  },
+  invite: (f, btn) => busy(btn, async () => {
+    const wsId = state.wsId, expires = new Date(Date.now() + Number($("#iv").value) * 86_400_000).toISOString();
+    const res = await api(`/api/workspaces/${wsId}/invites`, { method: "POST", body: { expires_at: expires } });
+    state.invites.set(wsId, { id: res.invite_id, expires: res.expires_at });
+    inviteModal();
+  }),
+  finish(f, btn) {
+    const category = $("#fc").value.trim();
+    if (!category) return fail("fc", "분류를 입력해 주세요.");
+    return busy(btn, async () => {
+      await api(`/api/workspaces/${state.wsId}/archive`, { method: "POST", body: { category } });
+      await loadWorkspaces();
+      closeModal();
+      state.wsId = readLastWs();
+      go("workspaces");
+      toast("프로젝트를 완료했습니다.");
+    });
+  },
+};
 
-    case "gh-unlink":
-      try {
-        await api("/api/me/github", { method: "DELETE" });
-        state.github = { connected: false, username: null, avatarUrl: null };
-        state.repos = null;
-        renderView();
-        toast("GitHub 연동을 해제했어요.");
-      } catch (err) {
-        toast(err.message);
-      }
-      break;
+document.addEventListener("click", (e) => {
+  if (state.wsm && !e.target.closest(".wsx")) {
+    state.wsm = false;
+    renderTop();
   }
+  const t = e.target.closest("[data-a]");
+  if (t) ACTIONS[t.dataset.a]?.(t.dataset.v, t);
+});
+
+document.addEventListener("submit", (e) => {
+  const name = e.target.dataset.f;
+  if (!name) return; // 로그아웃은 서버로 바로 보낸다
+  e.preventDefault();
+  FORMS[name](e.target, e.submitter || $("button:not([type=button])", e.target));
 });
 
 document.addEventListener("input", (e) => {
-  if (e.target.id === "gh-filter-input") {
-    state.ghFilter = e.target.value;
-    if (state.repos) renderGitHubRepos();
+  if (e.target.getAttribute("aria-invalid")) {
+    e.target.removeAttribute("aria-invalid");
+    const err = $("#" + e.target.id + "-e");
+    if (err) err.textContent = "";
   }
-});
-
-document.addEventListener("submit", async (e) => {
-  const f = e.target;
-  if (f.method?.toLowerCase() === "post" && f.action?.endsWith("/Account/Logout")) {
-    return; // 실제 로그아웃 form POST 허용
-  }
-  e.preventDefault();
-
-  // 팀 대화 전송
-  if (f.id === "chat-form") {
-    const input = $("#chat-input");
-    const content = input?.value.trim();
-    if (!content || !state.wsId) return;
-    if (state.connection?.state !== signalR.HubConnectionState.Connected) {
-      toast("RtcServer와 연결되어 있지 않아 보낼 수 없어요.");
-      return;
-    }
-    input.value = "";
-    try {
-      await state.connection.invoke("SendWorkspaceMessage", state.wsId, content);
-    } catch (err) {
-      input.value = content;
-      toast(`전송 실패: ${err.message}`);
-    }
-    return;
-  }
-
-  // DM 전송
-  if (f.id === "dm-form") {
-    const input = $("#dm-input");
-    const content = input?.value.trim();
-    if (!content || !state.dmUserId) return;
-    if (state.connection?.state !== signalR.HubConnectionState.Connected) {
-      toast("RtcServer와 연결되어 있지 않아 보낼 수 없어요.");
-      return;
-    }
-    input.value = "";
-    try {
-      await state.connection.invoke("SendDirectMessage", state.dmUserId, content);
-    } catch (err) {
-      input.value = content;
-      toast(`전송 실패: ${err.message}`);
-    }
-    return;
-  }
-
-  // 워크스페이스 생성
-  if (f.id === "form-ws-create") {
-    const name = $("#create-name")?.value.trim();
-    const repositoryUrl = $("#create-repo")?.value.trim() || null;
-    if (!name) return;
-    try {
-      const ws = await api("/api/workspaces", {
-        method: "POST",
-        body: JSON.stringify({ name, repositoryUrl }),
-      });
-      toast(`‘${ws.name}’ 워크스페이스를 만들었어요.`);
-      await afterWorkspaceAdded(ws);
-    } catch (err) {
-      state.modalError = err.message;
-      const errEl = $("#modal-err");
-      if (errEl) errEl.textContent = err.message;
-    }
-    return;
-  }
-
-  // 워크스페이스 초대 코드 참가
-  if (f.id === "form-ws-join") {
-    const id = $("#join-id")?.value.trim();
-    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)) {
-      const msg = "초대 코드 형식이 올바르지 않아요.";
-      state.modalError = msg;
-      const errEl = $("#modal-err");
-      if (errEl) errEl.textContent = msg;
-      return;
-    }
-    try {
-      const ws = await api(`/api/workspaces/${id}/join`, { method: "POST" });
-      toast(`‘${ws.name}’ 워크스페이스에 참가했어요.`);
-      await afterWorkspaceAdded(ws);
-    } catch (err) {
-      state.modalError = err.message;
-      const errEl = $("#modal-err");
-      if (errEl) errEl.textContent = err.message;
-    }
-    return;
-  }
-
-  // 워크스페이스 레포지토리 설정
-  if (f.id === "form-ws-repo") {
-    const ws = currentWorkspace();
-    if (!ws) return;
-    const repositoryUrl = $("#repo-url-input")?.value.trim() || null;
-    try {
-      const updated = await api(`/api/workspaces/${ws.id}/repository`, {
-        method: "PUT",
-        body: JSON.stringify({ repositoryUrl }),
-      });
-      const idx = state.workspaces.findIndex((w) => w.id === ws.id);
-      if (idx !== -1) state.workspaces[idx] = updated;
-      state.modal = null;
-      state.modalError = "";
-      renderModal();
-      renderView();
-      if (state.view === "chat") loadActiveViewData();
-      toast(updated.repositoryUrl ? "연동 레포지토리를 저장했어요." : "레포지토리 연동을 해제했어요.");
-    } catch (err) {
-      state.modalError = err.message;
-      const errEl = $("#modal-err");
-      if (errEl) errEl.textContent = err.message;
-    }
+  if (e.target.id === "repo-q") {
+    state.repoFilter = e.target.value;
+    $("#lib").innerHTML = reposHtml();
   }
 });
 
 document.addEventListener("keydown", (e) => {
-  if (e.key !== "Escape") return;
-  if (state.modal) {
-    state.modal = null;
-    state.modalError = "";
-    renderModal();
-    return;
-  }
-  if (state.drwOpen) {
-    state.drwOpen = false;
-    render();
-    return;
-  }
-  if (state.wsmOpen) {
-    state.wsmOpen = false;
-    renderSide();
-  }
+  if (e.key !== "Escape" || e.isComposing) return;
+  if ($("#layer").innerHTML) closeModal();
+  else if (state.wsm) ACTIONS.wsm();
+  else if (state.drw) ACTIONS.drw("");
 });
 
+window.addEventListener("hashchange", route);
 boot();
