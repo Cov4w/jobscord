@@ -63,6 +63,7 @@ services:
       PC2_LLM_MODEL: ${PC2_LLM_MODEL:-qwen4}
       PC2_LLM_API_KEY: ${PC2_LLM_API_KEY:-}
       PC2_TIMEOUT_SECONDS: ${PC2_TIMEOUT_SECONDS:-45}
+      PC2_REASONING_EFFORT: ${PC2_REASONING_EFFORT:-low}
       MAIN_SERVER_URL: http://main_server:8080
 
   rtc_server:
