@@ -335,7 +335,7 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(pushed[0]["proposal"]["start"], "2026-12-30T13:00:00+09:00")
 
     def test_pc2_failure_is_isolated(self):
-        from pc2_client import Pc2Client
+        from pc2_client import Pc2Client, validate_candidates
 
         def failing_opener(req, timeout=0):
             raise TimeoutError("pc2 down")
@@ -349,3 +349,28 @@ class HttpTests(unittest.TestCase):
         self.request("events/chat", event(1, "내일 회의하자"))
         self.assertTrue(self.app.process_one())
         self.assertEqual(len(self.app.store.get_l1("w")), 1)
+
+        # Unhashable action_type (e.g. list from LLM) must not raise TypeError
+        ev = event(1, "내일 회의하자")
+        valid = validate_candidates([
+            {"action_type": ["create_event"], "source_ids": ["1"], "evidence_quotes": ["내일 회의하자"]},
+            {"action_type": "create_event", "source_ids": ["1"], "evidence_quotes": ["내일 회의하자"], "proposal": {"title": "회의"}},
+        ], [ev])
+        self.assertEqual(len(valid), 1)
+
+        # Unexpected exception inside pc2.handle must not kill worker loop
+        seen = []
+
+        class FlakyPc2:
+            def handle(self, job):
+                seq = job["payload"]["events"][0]["seq"]
+                seen.append(seq)
+                if seq == 2:
+                    raise RuntimeError("boom")
+
+        self.app.pc2 = FlakyPc2()
+        self.request("events/chat", event(2, "내일 회의하자"))
+        self.request("events/chat", event(3, "모레 회의하자"))
+        self.assertTrue(self.app.process_one())
+        self.assertTrue(self.app.process_one())
+        self.assertEqual(seen, [2, 3])

@@ -95,13 +95,20 @@ public sealed class InternalAiCardsController(
         const string mergeSql = """
             UPDATE approval_cards
             SET form_json = form_json || @formJson::jsonb,
-                source_ids = (
-                    SELECT jsonb_agg(DISTINCT val)
-                    FROM jsonb_array_elements(source_ids || @sourceIds::jsonb) AS val
-                ),
-                evidence_quotes = (
-                    SELECT jsonb_agg(DISTINCT val)
-                    FROM jsonb_array_elements(evidence_quotes || @evidenceQuotes::jsonb) AS val
+                (source_ids, evidence_quotes) = (
+                    SELECT COALESCE(jsonb_agg(src ORDER BY batch, pos), '[]'::jsonb),
+                           COALESCE(jsonb_agg(quote ORDER BY batch, pos), '[]'::jsonb)
+                    FROM (
+                        SELECT DISTINCT ON (p.src, p.quote) p.src, p.quote, b.batch, p.pos
+                        FROM (VALUES (1, approval_cards.source_ids, approval_cards.evidence_quotes),
+                                     (2, @sourceIds::jsonb, @evidenceQuotes::jsonb)) AS b(batch, s_arr, q_arr)
+                        CROSS JOIN LATERAL ROWS FROM (
+                            jsonb_array_elements(b.s_arr),
+                            jsonb_array_elements(b.q_arr)
+                        ) WITH ORDINALITY AS p(src, quote, pos)
+                        WHERE p.src IS NOT NULL AND p.quote IS NOT NULL
+                        ORDER BY p.src, p.quote, b.batch, p.pos
+                    ) AS dedup
                 ),
                 rationale = COALESCE(@rationale, rationale),
                 version = version + 1,

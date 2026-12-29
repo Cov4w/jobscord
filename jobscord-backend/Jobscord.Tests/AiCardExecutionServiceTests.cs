@@ -90,19 +90,44 @@ public class AiCardExecutionServiceTests
     }
 
     [Theory]
-    [InlineData("todo", "target", "github", "issues.create")]
-    [InlineData("todo", "repository_id", "owner/repo", "issues.create")]
-    [InlineData("summary", "target", "google_docs", "docs.create")]
-    [InlineData("update_event", "operation", "delete", "calendar.delete")]
-    [InlineData("update_event", "operation", "cancel", "calendar.delete")]
-    [InlineData("update_event", "operation", "edit", "calendar.update")]
-    public async Task MockRoutesWithoutTokenLookup(string action, string key, string value, string tool)
+    [InlineData("todo", "target", "github", "issues.create", "github", "todo")]
+    [InlineData("todo", "repository_id", "owner/repo", "issues.create", "github", "todo")]
+    [InlineData("github_issue", "title", "Bug", "issues.create", "github", "github_issue")]
+    [InlineData("summary", "target", "google_docs", "docs.create", "google_docs", "resource")]
+    [InlineData("summary", "destination", "google_docs", "docs.create", "google_docs", "resource")]
+    [InlineData("update_event", "operation", "delete", "calendar.delete", "google_calendar", "event_cancel")]
+    [InlineData("update_event", "operation", "cancel", "calendar.delete", "google_calendar", "event_cancel")]
+    [InlineData("update_event", "operation", "edit", "calendar.update", "google_calendar", "event_update")]
+    public async Task MockRoutesWithoutTokenLookup(string action, string key, string value, string tool, string expectedTarget, string expectedKind)
     {
         var form = JsonSerializer.SerializeToElement(new Dictionary<string, string> { [key] = value });
         repo.Card = repo.Card with { action_type = action, proposal = form };
+        var view = CardView.From(repo.Card);
+        Assert.Equal(expectedKind, view.kind);
+        Assert.Contains(view.targets, t => t.service == expectedTarget);
         await Execute();
         Assert.Equal(tool, mcp.Request?.ToolName);
         Assert.Null(mcp.Token);
+    }
+
+    [Fact]
+    public async Task CancelFlagMatchesViewKindAndDeleteTool()
+    {
+        repo.Card = repo.Card with { action_type = "update_event", proposal = JsonSerializer.SerializeToElement(new { cancel = true }) };
+        var view = CardView.From(repo.Card);
+        Assert.Equal("event_cancel", view.kind);
+        Assert.Contains(view.targets, t => t.service == "google_calendar");
+        await Execute();
+        Assert.Equal("calendar.delete", mcp.Request?.ToolName);
+    }
+
+    [Fact]
+    public void InternalTodoViewHasNoExternalTarget()
+    {
+        var card = repo.Card with { action_type = "todo", proposal = JsonSerializer.SerializeToElement(new { title = "할 일" }) };
+        var view = CardView.From(card);
+        Assert.Single(view.targets);
+        Assert.Equal("internal", view.targets[0].service);
     }
 
     [Fact]

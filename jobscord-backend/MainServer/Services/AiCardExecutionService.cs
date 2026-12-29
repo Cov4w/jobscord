@@ -14,12 +14,14 @@ public sealed class AiCardExecutionService(IAiCardRepository cards, IMcpClientSe
     {
         string? Field(string key) => card.proposal.TryGetProperty(key, out var value) &&
             value.ValueKind is JsonValueKind.String or JsonValueKind.Number ? value.ToString() : null;
+        bool HasTrue(string key) => card.proposal.TryGetProperty(key, out var value) && value.ValueKind == JsonValueKind.True;
 
         return card.action_type switch
         {
             "create_event" => "calendar.create",
-            "update_event" => Field("operation") is "delete" or "cancel" ? "calendar.delete" : "calendar.update",
-            "summary" when Field("target") == "google_docs" => "docs.create",
+            "update_event" => Field("operation") is "delete" or "cancel" || HasTrue("cancel") ? "calendar.delete" : "calendar.update",
+            "summary" or "minutes" or "resource" when Field("target") == "google_docs" || Field("destination") == "google_docs" => "docs.create",
+            "github_issue" => "issues.create",
             "todo" when Field("target") == "github" || !string.IsNullOrWhiteSpace(Field("repository_id")) => "issues.create",
             _ => null
         };

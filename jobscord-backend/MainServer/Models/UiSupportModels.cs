@@ -18,7 +18,7 @@ public record CardView(string kind, string title, string? summary, JsonElement f
         var kind = card.action_type switch
         {
             "create_event" => "event_create",
-            "update_event" => HasTrue(form, "cancel") ? "event_cancel" : "event_update",
+            "update_event" => HasTrue(form, "cancel") || ReadString(form, "operation") is "delete" or "cancel" ? "event_cancel" : "event_update",
             "todo" => "todo",
             "decision" => "decision",
             "summary" => card.source_type == "voice" ? "minutes" : "resource",
@@ -46,7 +46,9 @@ public record CardView(string kind, string title, string? summary, JsonElement f
             "event_create" or "event_update" or "event_cancel" or "meeting_reservation" =>
                 [new("internal", "workspace", true), new("google_calendar", "workspace", null)],
             "github_issue" => [new("github", "personal", null)],
-            "minutes" or "resource" when ReadString(form, "destination") == "google_docs" =>
+            "todo" when ReadString(form, "target") == "github" || !string.IsNullOrWhiteSpace(ReadScalar(form, "repository_id")) =>
+                [new("internal", "workspace", true), new("github", "personal", null)],
+            "minutes" or "resource" or "summary" when ReadString(form, "destination") == "google_docs" || ReadString(form, "target") == "google_docs" =>
                 [new("internal", "workspace", true), new("google_docs", "personal", null)],
             _ => [new("internal", "workspace", true)]
         };
@@ -57,6 +59,9 @@ public record CardView(string kind, string title, string? summary, JsonElement f
 
     private static string? ReadString(JsonElement obj, string prop) =>
         obj.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.String ? v.GetString() : null;
+
+    private static string? ReadScalar(JsonElement obj, string prop) =>
+        obj.TryGetProperty(prop, out var v) && v.ValueKind is JsonValueKind.String or JsonValueKind.Number ? v.ToString() : null;
 
     private static bool HasTrue(JsonElement obj, string prop) =>
         obj.TryGetProperty(prop, out var v) && v.ValueKind == JsonValueKind.True;
