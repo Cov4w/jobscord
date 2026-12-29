@@ -189,7 +189,7 @@ const PuzzleCards = (() => {
     // ── 서버 요청 ──
     function put(card) {
       const i = cards.findIndex((c) => c.card_id === card.card_id);
-      if (i < 0) cards.push(card);
+      if (i < 0) cards.unshift(card);
       else if (card.version >= cards[i].version) cards[i] = card;
     }
 
