@@ -32,7 +32,8 @@ P1_SYSTEM_PROMPT = (
     "5) MERGE RULE: If open_pending_cards already has a pending card for the same topic/meeting/todo, "
     "DO NOT create a duplicate card; instead include merge_card_id (that card's card_id) and expected_version (that card's version) "
     "with the updated proposal fields and the new evidence_quotes. "
-    "Never invent values not in the text. One object per actionable item."
+    "Never invent values not in the text. One object per actionable item. "
+    "Keep internal reasoning to 1-2 brief sentences and output JSON immediately."
 )
 
 
@@ -134,11 +135,13 @@ def validate_candidates(raw_items, events, recent_context=None, open_pending=Non
 
 class Pc2Client:
     def __init__(self, base_url=None, model=None, api_key=None, timeout=None,
-                 main_server_url=None, internal_secret=None, opener=None):
+                 main_server_url=None, internal_secret=None, opener=None, reasoning_effort=None):
         self.base_url = (base_url if base_url is not None else os.getenv("PC2_LLM_BASE_URL", "")).rstrip("/")
         self.model = model if model is not None else os.getenv("PC2_LLM_MODEL", "qwen4")
         self.api_key = api_key if api_key is not None else os.getenv("PC2_LLM_API_KEY", "")
         self.timeout = float(timeout if timeout is not None else os.getenv("PC2_TIMEOUT_SECONDS", "45"))
+        self.reasoning_effort = (reasoning_effort if reasoning_effort is not None
+                                 else os.getenv("PC2_REASONING_EFFORT", "low")).strip()
         self.main_server_url = (main_server_url if main_server_url is not None
                                 else os.getenv("MAIN_SERVER_URL", "")).rstrip("/")
         self.internal_secret = (internal_secret if internal_secret is not None
@@ -204,6 +207,8 @@ class Pc2Client:
                 {"role": "user", "content": json.dumps(prompt_payload, ensure_ascii=False)},
             ],
         }
+        if self.reasoning_effort:
+            body["reasoning_effort"] = self.reasoning_effort
         started = time.monotonic()
         finish_reason = None
         try:

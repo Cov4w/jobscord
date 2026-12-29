@@ -266,6 +266,8 @@ class HttpTests(unittest.TestCase):
         self.assertIn("source_type=chat", calls[0][0])
         self.assertEqual([c[2] for c in calls], [3, 47, 5])
         self.assertNotIn("max_tokens", calls[1][1])
+        self.assertEqual(calls[1][1]["reasoning_effort"], "low")
+        self.assertNotIn("chat_template_kwargs", calls[1][1])
         prompt = json.loads(calls[1][1]["messages"][1]["content"])
         self.assertEqual(set(prompt["events"][0]), {"uttr_id", "seq", "speaker_id", "raw_text", "timestamp"})
         self.assertEqual(prompt["recent_context"], [])
