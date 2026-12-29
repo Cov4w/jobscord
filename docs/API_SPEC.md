@@ -152,7 +152,7 @@
 |[v1.5.1 구현 예정]|POST W/resources|multipart file, title → 201 {resource_id, file_id}. 1개당 100MB 초과 413 FILE_TOO_LARGE, 실행 파일 400 FILE_TYPE_BLOCKED|
 |[v1.5.1 구현 예정]|DELETE W/resources/{resourceId}|전 멤버 가능, 클라이언트 재확인 후 파일 삭제 204|
 |[v1.5.2 구현 예정]|GET W/resources/{resourceId}?language=ko|FN-034 · 원문 버전·언어별 번역 캐시 재사용, 실패한 부분만 재시도|
-|[v1.5.2 구현 예정]|GET W/github/activities?memberId=&from=&to=|FN-035 · 멤버·기간별 커밋·PR 이력|
+|[구현 완료]|GET W/github/activities?branch=|FN-035 · 연결 저장소 브랜치 목록 및 선택 브랜치별(또는 전체) 커밋·PR 이력 조회|
 |[v1.5.2 구현 예정]|POST W/meeting-reservations|FN-012 · {title, start, end} → 201 예약, 과거 시작 400 PAST_START_TIME, 종료 ≤ 시작 400 INVALID_TIME_RANGE|
 |[v1.5.2 구현 예정]|GET W/meeting-reservations|from, to → 예약 목록|
 |[v1.5.2 구현 예정]|POST W/events|FN-024 · {scope, title, start, end} → 201 확정 일정|
@@ -351,12 +351,14 @@
 |[v1.5.3 구현 예정]|RtcServer → MainServer POST /internal/room-questions|{workspace_id, message_id, question} → 202 {request_id}. audience=workspace로 처리|
 |[v1.5.1 구현 예정]|PC1 → RtcServer POST /internal/voice/utterances|VoiceUtteranceEvent → 커밋 후 200 {uttr_id, seq}, 선도착 보류 202는 저장 ACK에서 제외|
 |[v1.5.1 구현 예정]|RtcServer → PC1 POST /internal/stt/flush|{workspace_id, meeting_id} → 200 {segments:[{uttr_id, seq}]} 최종 목록|
-|[v1.5.1 구현 예정]|RtcServer → Ambient POST /internal/events/chat|ChatMessageEvent → 202 기억·행동 분기|
-|[v1.5.1 구현 예정]|RtcServer → Ambient POST /internal/events/voice|VoiceUtteranceEvent → 202 기억·행동 분기|
-|[v1.5.1 구현 예정]|MainServer → Ambient POST /internal/questions|{request_id, workspace_id, question, meeting_id?} → 202 P0 또는 503|
-|[v1.5.1 구현 예정]|RtcServer → Ambient POST /internal/reconcile|{workspace_id, meeting_id, last_uttr_seq} → 202 P2|
-|[v1.5.1 구현 예정]|Ambient → PC2 POST /internal/infer|X-Priority와 아래 입력 → 200 QA 또는 ApprovalCard[]|
-|[v1.5.1 구현 예정]|Ambient → MainServer POST /internal/candidates|ApprovalCard[] → 200 검증·저장, 구버전 409|
+|[구현 완료]|RtcServer → Ambient POST /internal/events/chat|ChatMessageEvent → 202 기억·행동 분기 (채팅 P1 대기 배치 최대 10건 병합)|
+|[구현 완료]|RtcServer → Ambient POST /internal/events/voice|VoiceUtteranceEvent → 202 기억·행동 분기|
+|[구현 완료]|MainServer → Ambient POST /internal/questions|{request_id, workspace_id, question, meeting_id?} → 202 P0 또는 503|
+|[구현 완료]|RtcServer → Ambient POST /internal/reconcile|{workspace_id, meeting_id, last_uttr_seq} → 202 P2|
+|[구현 완료]|Ambient → MainServer GET /internal/ai-cards/pending?workspace_id=&source_type=|최근 10분 열린 pending 카드 목록 (출처 격리·멀티턴 병합용)|
+|[구현 완료]|Ambient → MainServer POST /internal/ai-cards|ApprovalCard[] → 신규 INSERT 또는 merge_card_id+expected_version+source_type 조건부 UPDATE ({inserted, merged})|
+|[구현 완료]|MainServer → RtcServer POST /internal/events/ai-cards|워크스페이스 그룹에 ReceiveAiCardCreated SignalR 즉시 푸시|
+|[구현 완료]|Ambient → PC2 POST /v1/chat/completions|OpenAI 호환 Stateless 추론 (thinking=true 유지, PC2 전용 45초 타임아웃)|
 
 ```json
 {
