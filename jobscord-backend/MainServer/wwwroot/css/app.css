@@ -26,7 +26,17 @@
   --redT: #8E3A2F;
   --hl: #F1E3A6;
   --f: 'SUIT Variable', 'SUIT', 'Pretendard Variable', Pretendard, 'Malgun Gothic', system-ui, sans-serif;
+  /* AI 버튼 자리. 모든 메뉴에서 같고, 버튼·AI 창·새 카드 알림·대화 입력창이 이 값을 함께 쓴다. */
+  --ai-r: 40px;                      /* 버튼 오른쪽 여백 */
+  --ai-b: 33px;                      /* 버튼 아래 여백: 팀 대화 입력창과 가운데가 맞는 높이 */
+  --ai-up: calc(var(--ai-b) + 64px); /* 버튼 바로 위(버튼 52px + 간격 12px) */
+  --ai-wr: var(--ai-r);              /* AI 창 오른쪽 여백 */
+  --ai-top: 82px;                    /* AI 창이 상단 메뉴를 덮지 않게 남기는 높이 */
+  --out: cubic-bezier(.16, 1, .3, 1);
+  --fit: cubic-bezier(.18, .9, .24, 1.12); /* 로그인 화면의 퍼즐 조각과 같은 움직임 */
 }
+@media (max-width: 900px) { :root { --ai-r: 24px; --ai-b: 25px; --ai-top: 111px; } }
+@media (max-width: 640px) { :root { --ai-r: 22px; --ai-b: 23px; --ai-wr: 8px; } }
 
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; }
@@ -341,28 +351,39 @@ button { cursor: pointer; }
 }
 .send:hover { filter: brightness(1.08); }
 
-/* AI 승인 창 FAB & Drawer (미구현 상태) */
+/* AI 버튼과 오른쪽 창 */
 .fab {
-  position: absolute; right: 24px; bottom: 24px; z-index: 55;
+  position: absolute; right: var(--ai-r); bottom: var(--ai-b); z-index: 55;
   width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line2);
   background: #fff; display: grid; place-items: center; padding: 0; color: var(--ink);
-  box-shadow: 0 6px 20px rgba(27, 42, 36, .16); transition: transform .15s, box-shadow .15s;
+  box-shadow: 0 6px 20px rgba(27, 42, 36, .16);
+  transition: background .2s, border-color .2s, color .2s, box-shadow .2s, transform .12s;
 }
-.fab:hover { transform: translateY(-2px); box-shadow: 0 10px 26px rgba(27, 42, 36, .2); }
+.fab:hover { box-shadow: 0 10px 26px rgba(27, 42, 36, .24); }
+.fab:active { transform: scale(.94); }
 .fab[aria-expanded=true] { background: var(--ink); border-color: var(--ink); color: #fff; }
+/* 퍼즐 조각과 닫기 표시를 겹쳐 두고, 열고 닫을 때 조각이 돌면서 서로 바뀐다 */
+.fab > span { grid-area: 1 / 1; }
+.fab-p, .fab-x { display: grid; transition: transform .38s var(--fit), opacity .16s; }
+.fab-x, .fab[aria-expanded=true] .fab-p { opacity: 0; transform: rotate(-90deg) scale(.4); }
+.fab[aria-expanded=true] .fab-p { transform: rotate(90deg) scale(.4); }
+.fab[aria-expanded=true] .fab-x { opacity: 1; transform: none; }
+.fab[aria-expanded=false]:hover .fab-p { transform: rotate(-14deg) scale(1.08); }
+.fab .badge { position: absolute; top: -5px; right: -5px; transition: transform .2s, opacity .16s; }
+.fab[aria-expanded=true] .badge { opacity: 0; transform: scale(.4); }
 .drw {
-  position: absolute; right: 24px; bottom: 88px; z-index: 50;
-  width: min(400px, calc(100% - 32px)); height: min(460px, calc(100% - 120px));
+  position: absolute; right: 24px; z-index: 50;
+  width: min(430px, calc(100% - 32px));
   border: 1px solid var(--line2); border-radius: 16px; overflow: hidden;
   background: #fff; box-shadow: 0 20px 60px rgba(27, 42, 36, .22);
   display: flex; flex-direction: column;
-  transform: translateY(12px) scale(.97); transform-origin: bottom right;
+  transform: translateY(12px) scale(.97);
   opacity: 0; visibility: hidden; transition: transform .18s, opacity .18s, visibility .18s;
 }
 .app.drw-open .drw { transform: none; opacity: 1; visibility: visible; }
 .drh { display: flex; align-items: center; gap: 8px; padding: 10px 10px 10px 16px; border-bottom: 1px solid var(--line); }
 .drh h2 { margin: 0; flex: 1; font-size: 16px; }
-.drb { flex: 1; overflow-y: auto; padding: 16px; }
+.drb { flex: 1; overflow: hidden auto; padding: 16px; }
 
 /* 워크스페이스 선택 / 설정 / 자료실 */
 .ob { flex: 1; overflow-y: auto; }
@@ -426,8 +447,7 @@ button { cursor: pointer; }
   .body { padding: 14px; }
 }
 @media (max-width: 640px) {
-  .fab { right: 14px; bottom: 14px; }
-  .drw { right: 8px; bottom: 76px; width: calc(100% - 16px); }
+  .drw { right: 8px; width: calc(100% - 16px); }
 }
 
 /* ───────── Puzzle 화면 (docs/prototype/puzzle-ui.html 기준) ───────── */
@@ -495,9 +515,20 @@ select.inp {
 .cen h1 { margin: 14px 0 8px; font-size: 25px; line-height: 1.35; letter-spacing: -.02em; }
 
 /* 오른쪽 창 (연락처, AI) */
-.drw { height: min(660px, calc(100% - 170px)); width: min(430px, calc(100% - 32px)); }
 .app.drw-open .drw { transition: transform .18s, opacity .18s; } /* 열자마자 초점을 받을 수 있게 visibility는 바로 바꾼다 */
-.drw.ct { bottom: auto; top: 68px; transform-origin: top right; }
+.drw.ct { top: 68px; height: min(660px, calc(100% - 170px)); transform-origin: top right; }
+/* AI 창은 AI 버튼에서 둥글게 펼쳐지고, 닫으면 버튼으로 다시 들어간다 */
+.drw:not(.ct) {
+  --at: calc(100% - var(--ai-r) - 26px + var(--ai-wr)) calc(100% + 38px); /* AI 버튼의 가운데 */
+  right: var(--ai-wr); bottom: var(--ai-up);
+  height: min(660px, calc(100% - var(--ai-up) - var(--ai-top)));
+  transform: none; opacity: 1; clip-path: circle(26px at var(--at));
+  transition: clip-path .24s cubic-bezier(.4, 0, .6, 1), visibility 0s .24s;
+}
+.app.drw-open .drw:not(.ct) { clip-path: circle(880px at var(--at)); transition: clip-path .56s cubic-bezier(.32, .72, 0, 1); }
+.body { padding-bottom: var(--ai-up); } /* 맨 아래까지 내렸을 때 AI 버튼이 내용을 가리지 않게 */
+/* 팀 대화의 보내기 버튼이 AI 버튼과 겹치지 않게 자리를 비운다. 넓은 화면은 옆 여백에 버튼이 있어 비우지 않는다. */
+.cmp { padding-right: max(20px, calc(var(--ai-r) + 35px - max(0px, (100vw - 1240px) / 2))); }
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding: 0 12px; overflow-x: auto; scrollbar-width: none; flex: none; }
 .tabs button {
   border: 0; background: none; min-height: 44px; padding: 0 10px; font-size: 14px; font-weight: 600;
@@ -508,8 +539,6 @@ select.inp {
 .drf { flex: none; border-top: 1px solid var(--line); padding: 12px; }
 .dmhd { flex: none; display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); font-size: 15px; }
 .drw .msgs { padding: 14px 16px; }
-.vchat .fab { bottom: 104px; right: 44px; }
-.vchat .drw:not(.ct) { bottom: 168px; right: 44px; height: min(660px, calc(100% - 250px)); }
 
 @media (max-width: 1240px) and (min-width: 901px) {
   .side .nav a { padding: 0 10px; }
@@ -519,25 +548,21 @@ select.inp {
 @media (max-width: 900px) {
   .side { padding-top: 8px; }
   .wsb b { max-width: 120px; }
-  .body { padding-bottom: 86px; }
-  .vchat .fab, .vchat .drw:not(.ct) { right: 22px; }
+  .cmp { padding-right: calc(var(--ai-r) + 51px); }
 }
 @media (max-width: 640px) {
   .side .me > span:last-child, .ctb span:not(.badge), .acct { display: none; }
   .side .brand { margin: 0; font-size: 0; gap: 0; }
   .wsb b { max-width: 92px; }
   .msgs { padding: 16px 14px; }
-  .cmp { padding: 10px 12px 14px; }
+  .cmp { padding: 10px calc(var(--ai-r) + 47px) 14px 12px; }
   .vh h1 { font-size: 21px; }
   .vh .act { justify-content: flex-start; }
   .panel { padding: 16px; }
   .btn.sm { min-height: 40px; }
   .mact .btn { flex: 1 1 auto; }
   .copyrow { flex-wrap: wrap; }
-  .drw { height: min(620px, calc(100% - 180px)); }
   .drw.ct { top: 112px; right: 8px; height: min(620px, calc(100% - 130px)); }
-  .vchat .fab { bottom: 88px; }
-  .vchat .drw:not(.ct) { right: 8px; bottom: 150px; height: min(560px, calc(100% - 270px)); }
 }
 
 /* ───────── AI 승인 카드 (js/cards.js) ───────── */
@@ -576,7 +601,6 @@ textarea.inp { padding: 10px 14px; min-height: 78px; resize: vertical; line-heig
   .ac .acts .btn { flex: 1 1 auto; }
   .ac .acts .btn:first-child { flex-basis: 100%; }
 }
-.fab .badge { position: absolute; top: -5px; right: -5px; }
 .cardh { margin: 0; padding: 12px 16px; font-size: 15px; border-bottom: 1px solid var(--line2); }
 
 /* 연락처 창 (WBS 7.7) */
@@ -588,11 +612,11 @@ textarea.inp { padding: 10px 14px; min-height: 78px; resize: vertical; line-heig
 
 /* AI 카드 실시간 푸시 알림 배너 (WBS 5.5) */
 .card-pop {
-  position: fixed; right: 20px; bottom: 86px; z-index: 45;
+  position: fixed; right: var(--ai-r); bottom: var(--ai-up); z-index: 45;
   display: flex; align-items: center; gap: 10px; max-width: 340px;
   padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--bg); color: var(--ink); box-shadow: 0 10px 28px rgba(0, 0, 0, .14);
-  text-align: left; animation: cardpop .2s ease-out;
+  text-align: left; transform-origin: calc(100% - 26px) calc(100% + 38px); animation: cardpop .42s var(--out);
 }
 .card-pop:hover { border-color: var(--co); }
 .card-pop-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--co); flex: none; }
@@ -600,8 +624,15 @@ textarea.inp { padding: 10px 14px; min-height: 78px; resize: vertical; line-heig
 .card-pop-txt b { font-size: 13px; color: var(--co); }
 .card-pop-txt span { font-size: 13.5px; color: var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .card-pop-go { font-size: 12.5px; font-weight: 600; color: var(--co); flex: none; }
-@keyframes cardpop { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
-/* 팀 대화에서는 AI 버튼이 입력창 위로 올라가므로(.vchat .fab) 알림도 버튼 바로 위에 띄운다 */
-body:has(.app.vchat) .card-pop { right: 44px; bottom: 168px; }
-@media (max-width: 900px) { body:has(.app.vchat) .card-pop { right: 22px; } }
-@media (max-width: 640px) { body:has(.app.vchat) .card-pop { bottom: 152px; } }
+@keyframes cardpop { from { opacity: 0; transform: scale(.6); } } /* AI 버튼에서 튀어나온다 */
+
+/* AI 창 안의 움직임. 카드가 들어오고 나가고 자리를 옮기는 움직임은 js/cards.js에 있다. */
+#cards { position: relative; }
+#card-n { display: inline-block; font-variant-numeric: tabular-nums; }
+.idle { position: relative; width: 84px; height: 84px; margin: 64px auto 24px; }
+.idle + .empty { padding: 0 20px; border: 0; background: none; text-align: center; }
+.idle svg { position: absolute; inset: 0; overflow: visible; }
+.idle .slot-p { fill: var(--coL2); stroke: var(--mint); stroke-width: 3; stroke-dasharray: 7 6; }
+.idle .move-p { animation: idle 4.2s ease-in-out infinite; }
+@keyframes idle { 0%, 100% { transform: translate(26px, -24px) rotate(14deg); } 50% { transform: translate(12px, -10px) rotate(-2deg); } }
+.app:not(.drw-open) .idle .move-p { animation-play-state: paused; }

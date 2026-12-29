@@ -81,7 +81,59 @@ const PuzzleCards = (() => {
     return null;
   }
 
-  function mount(root, { client, members = [], onCount = () => {}, toast = () => {} }) {
+  // ── 움직임 ── 카드가 들어오고, 나가고, 자리를 옮기는 것을 보여 준다. "동작 줄이기"를 켰으면 바로 바뀐다.
+  const OUT = "cubic-bezier(.16, 1, .3, 1)";
+  const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+  const parts = (root) => [...root.querySelectorAll(".ac:not(.gone), .grp")];
+  const partId = (e) => e.dataset.id || "g:" + e.dataset.g;
+
+  function enter(els) {
+    if (still()) return;
+    els.forEach((e, i) => e.animate([{ opacity: 0, transform: "translateY(18px)" }, {}], { duration: 420, delay: 90 + Math.min(i, 6) * 60, easing: OUT, fill: "backwards" }));
+  }
+
+  // 다시 그리기 전의 자리와 모습을 기억한다.
+  function remember(root) {
+    const from = root.getBoundingClientRect();
+    return new Map(parts(root).map((e) => {
+      const r = e.getBoundingClientRect();
+      return [partId(e), { el: e, top: r.top - from.top, left: r.left - from.left, width: r.width, height: r.height, pill: e.querySelector(".hd .pill:last-child")?.textContent }];
+    }));
+  }
+
+  function settle(root, old) {
+    if (still() || !root.offsetWidth) return;
+    const from = root.getBoundingClientRect().top, now = parts(root), fresh = [];
+    const boxes = now.map((e) => e.getBoundingClientRect()), ids = new Set(now.map(partId));
+    // 처리해서 사라진 카드. 먼저 내보낸 뒤 아래 카드가 올라와야 글자가 겹쳐 보이지 않는다.
+    const leaving = [...old].filter(([id, was]) => was.el.dataset.id && !ids.has(id)).map(([, was]) => was), delay = leaving.length ? 160 : 0;
+    now.forEach((e, i) => {
+      const was = old.get(partId(e)), box = boxes[i];
+      if (!was) return fresh.push(e);
+      const dy = was.top - (box.top - from), grown = box.height - was.height;
+      if (Math.abs(dy) > 1) e.animate([{ transform: `translateY(${dy}px)` }, {}], { duration: 340, delay, easing: OUT, fill: "backwards" });
+      if (grown > 8) e.animate([{ clipPath: `inset(0 0 ${grown}px round 12px)` }, { clipPath: "inset(0 0 0 round 12px)" }], { duration: 340, easing: OUT });
+      const pill = e.querySelector(".hd .pill:last-child");
+      if (pill && was.pill !== pill.textContent) {
+        pill.animate([{ opacity: 0, transform: "scale(.6)" }, {}], { duration: 320, easing: OUT });
+        if (pill.classList.contains("ok")) e.animate([{ background: "var(--teL)", borderColor: "var(--te)" }, {}], { duration: 1100, easing: "ease-out" });
+      }
+    });
+    enter(fresh);
+    for (const was of leaving) {
+      const g = was.el;
+      g.classList.add("gone");
+      g.inert = true;
+      g.setAttribute("aria-hidden", "true");
+      g.removeAttribute("data-id");
+      g.querySelectorAll("[id]").forEach((x) => x.removeAttribute("id"));
+      g.style.cssText = `position:absolute;margin:0;top:${was.top}px;left:${was.left}px;width:${was.width}px;height:${was.height}px;overflow:hidden;pointer-events:none`;
+      root.append(g);
+      g.animate({ opacity: 0, transform: "translateX(36px)" }, { duration: 180, easing: "ease-in", fill: "forwards" }).onfinish = () => g.remove();
+    }
+  }
+
+  function mount(root, { client, members = [], onCount = () => {}, toast = () => {}, art = "" }) {
     let cards = [], phase = "loading", gone = false;
     const ui = new Map(); // card_id → { draft, busy, confirm, error, conflict }
     const uiOf = (id) => { if (!ui.has(id)) ui.set(id, {}); return ui.get(id); };
@@ -177,6 +229,7 @@ const PuzzleCards = (() => {
       if (gone) return;
       const active = !focus && root.contains(document.activeElement) ? document.activeElement.id : "";
       const box = (t, d, b = "") => `<div class="empty"><h3>${t}</h3><p>${d}</p>${b}</div>`;
+      const old = remember(root);
       // 반려된 카드는 숨긴다. 단, 저장하지 못한 내 수정이 있으면 확인할 때까지 남긴다.
       const list = cards.filter((c) => c.status !== "draft" && (c.status !== "rejected" || uiOf(c.card_id).conflict));
       const groups = new Map();
@@ -187,7 +240,7 @@ const PuzzleCards = (() => {
       }
       if (phase === "loading") root.innerHTML = `<div class="row mut" role="status"><span class="spin"></span>불러오는 중…</div>`;
       else if (phase === "error") root.innerHTML = box("승인 카드를 불러오지 못했습니다.", "잠시 뒤 다시 시도해 주세요.", `<div class="acts"><button class="btn ln sm" data-c="reload">다시 시도</button></div>`);
-      else if (!list.length) root.innerHTML = box("승인할 카드가 없습니다.", "대화와 회의에서 일정, 할 일, 결정을 찾으면 여기에 모입니다.");
+      else if (!list.length) root.innerHTML = art + box("승인할 카드가 없습니다.", "대화와 회의에서 일정, 할 일, 결정을 찾으면 여기에 모입니다.");
       else root.innerHTML = [...groups.values()].map((g) => {
         const at = g[0].view?.source?.at;
         const whenLabel = validDate(at) ? ` · ${esc(day(at))}` : "";
@@ -195,8 +248,9 @@ const PuzzleCards = (() => {
           try { return cardHtml(c); }
           catch (err) { console.error("card render error:", c.card_id, err); return ""; }
         }).join("");
-        return `<section><h3 class="grp">${esc(g[0].view?.source?.label || "AI 제안")}${whenLabel} <span class="mut">${g.length}</span></h3>${items}</section>`;
+        return `<section><h3 class="grp" data-g="${esc(g[0].view?.source?.group_id)}">${esc(g[0].view?.source?.label || "AI 제안")}${whenLabel} <span class="mut">${g.length}</span></h3>${items}</section>`;
       }).join("");
+      settle(root, old);
       if (phase === "ready") onCount(cards.filter(waiting).length);
       if (focus || active) document.getElementById(focus || active)?.focus();
     }
@@ -318,6 +372,8 @@ const PuzzleCards = (() => {
     return {
       reload: load,
       update(card) { put(card); render(); }, // 실시간으로 바뀐 카드
+      sync(list) { [...list].reverse().forEach(put); render(); }, // 서버 목록 전체를 받아 한 번만 그린다
+      enter() { enter(parts(root)); }, // 닫았던 창을 다시 열 때
       destroy() { gone = true; on.forEach(([n, f]) => root.removeEventListener(n, f)); root.innerHTML = ""; },
     };
   }
