@@ -34,18 +34,24 @@ const PuzzleCards = (() => {
   const SERVICE = { internal: "Puzzle", google_calendar: "Google Calendar", google_docs: "Google Docs", github: "GitHub" };
   const RESULT = { todo: ["goals", "할 일 보기"], decision: ["library", "자료실에서 보기"], minutes: ["library", "자료실에서 보기"], resource: ["library", "자료실에서 보기"] };
 
-  // ── 날짜 ──
+  // ── 날짜 (비표준 문자열에도 RangeError 없이 안전하게 폴백) ──
   const pad = (n) => String(n).padStart(2, "0");
   const isDate = (v) => /^\d{4}-\d{2}-\d{2}$/.test(v || "");
-  const toDate = (v) => isDate(v) ? new Date(v + "T00:00:00") : new Date(v);
-  const dayOf = (v) => { const d = toDate(v); return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`; };
-  const timeOf = (v) => { const d = toDate(v); return `${pad(d.getHours())}:${pad(d.getMinutes())}`; };
+  const toDate = (v) => {
+    if (!v || typeof v !== "string") return null;
+    const d = isDate(v) ? new Date(v + "T00:00:00") : new Date(v);
+    return Number.isNaN(d.getTime()) ? null : d;
+  };
+  const validDate = (v) => toDate(v) !== null;
+  const dayOf = (v) => { const d = toDate(v); return d ? `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}` : ""; };
+  const timeOf = (v) => { const d = toDate(v); return d ? `${pad(d.getHours())}:${pad(d.getMinutes())}` : ""; };
   const dayFmt = new Intl.DateTimeFormat("ko-KR", { month: "long", day: "numeric", weekday: "short" });
-  const day = (v) => dayFmt.format(toDate(v));
+  const day = (v) => { const d = toDate(v); return d ? dayFmt.format(d) : String(v || ""); };
   function when(f) {
     if (!f.start) return "날짜와 시간 미정";
-    if (f.all_day) return day(f.start) + (f.end && dayOf(f.end) !== dayOf(f.start) ? ` ~ ${day(f.end)}` : "") + " 종일";
-    const end = !f.end ? " (종료 시간 미정)" : dayOf(f.end) === dayOf(f.start) ? `~${timeOf(f.end)}` : ` ~ ${day(f.end)} ${timeOf(f.end)}`;
+    if (!validDate(f.start)) return String(f.start);
+    if (f.all_day) return day(f.start) + (validDate(f.end) && dayOf(f.end) !== dayOf(f.start) ? ` ~ ${day(f.end)}` : "") + " 종일";
+    const end = !validDate(f.end) ? " (종료 시간 미정)" : dayOf(f.end) === dayOf(f.start) ? `~${timeOf(f.end)}` : ` ~ ${day(f.end)} ${timeOf(f.end)}`;
     return `${day(f.start)} ${timeOf(f.start)}${end}`;
   }
 
@@ -60,7 +66,7 @@ const PuzzleCards = (() => {
     if (t) return `${SERVICE[t.service] || t.service} 계정을 연결하면 승인할 수 있습니다.`;
     if ((c.view.similar_events || []).length > 1 && f.target_event_id === undefined) return "바꿀 일정을 고르면 승인할 수 있습니다.";
     if (c.view.kind === "todo" && (!f.assignee_id || f.assignee_id === "UNASSIGNED")) return "담당자를 고르면 승인할 수 있습니다.";
-    if (EVENT.includes(c.view.kind) && (!f.start || !f.end)) return "시작과 종료를 입력하면 승인할 수 있습니다.";
+    if (EVENT.includes(c.view.kind) && (!validDate(f.start) || !validDate(f.end))) return "시작과 종료를 올바른 날짜·시간으로 입력하면 승인할 수 있습니다.";
     if (c.view.kind === "github_issue" && !f.repository) return "저장소를 입력하면 승인할 수 있습니다.";
     return "";
   }
@@ -69,6 +75,7 @@ const PuzzleCards = (() => {
     for (const k of ["title", "content"]) if (FORM[kind].includes(k) && !String(f[k] || "").trim()) return [k, `${FIELD[k]}을 입력해 주세요.`];
     if (EVENT.includes(kind) && f.start && f.end) {
       const a = toDate(f.start), b = toDate(f.end);
+      if (!a || !b) return ["start", "올바른 날짜와 시간을 입력해 주세요."];
       if (f.all_day ? b < a : b <= a) return ["end", f.all_day ? "종료일은 시작일보다 빠를 수 없습니다." : "종료는 시작보다 늦어야 합니다."];
     }
     return null;
@@ -90,10 +97,10 @@ const PuzzleCards = (() => {
 
     // ── 그리기 ──
     function pill(c) {
-      const [cls, text] = failed(c) ? ["no", "실행 실패"] : {
+      const [cls, text] = (failed(c) ? ["no", "실행 실패"] : {
         draft: ["", "초안"], reconciling: ["", "정리 중"], pending: ["wt", "승인 대기"],
         approved: ["co", "승인됨 · 실행 중"], executed: ["ok", "실행 완료"], rejected: ["", "반려됨"],
-      }[c.status];
+      }[c.status]) || ["", c.status || "대기"];
       const spin = c.status === "approved" && !failed(c) ? `<span class="spin" style="width:11px;height:11px"></span>` : "";
       return `<span class="pill ${cls}">${spin}${text}</span>`;
     }
@@ -105,8 +112,8 @@ const PuzzleCards = (() => {
       if (k === "assignee_id") html = `<select class="inp" ${a}><option value="UNASSIGNED">미확정</option>${members.map((m) => `<option value="${esc(m.id)}" ${m.id === v ? "selected" : ""}>${esc(m.name)}</option>`).join("")}</select>`;
       else if (CHOICES[k]) html = `<select class="inp" ${a}>${CHOICES[k].map(([x, t]) => `<option value="${x}" ${x === v ? "selected" : ""}>${t}</option>`).join("")}</select>`;
       else if (k === "body" || k === "reason") html = `<textarea class="inp" ${a} maxlength="5000">${esc(v)}</textarea>`;
-      else if (k === "due" || (f.all_day && (k === "start" || k === "end"))) html = `<input class="inp" type="date" ${a} value="${v ? dayOf(v) : ""}">`;
-      else if (k === "start" || k === "end") html = `<input class="inp" type="datetime-local" ${a} value="${v ? `${dayOf(v)}T${timeOf(v)}` : ""}">`;
+      else if (k === "due" || (f.all_day && (k === "start" || k === "end"))) html = `<input class="inp" type="date" ${a} value="${validDate(v) ? dayOf(v) : ""}">`;
+      else if (k === "start" || k === "end") html = `<input class="inp" type="datetime-local" ${a} value="${validDate(v) ? `${dayOf(v)}T${timeOf(v)}` : ""}">`;
       else html = `<input class="inp" ${a} maxlength="200" value="${esc(v)}" autocomplete="off">`;
       return `<label class="fld ${["scope", "due", "assignee_id", "destination"].includes(k) ? "" : "w"}">${FIELD[k]}${html}<span class="err" id="${id}-e"></span></label>`;
     }
@@ -181,7 +188,15 @@ const PuzzleCards = (() => {
       if (phase === "loading") root.innerHTML = `<div class="row mut" role="status"><span class="spin"></span>불러오는 중…</div>`;
       else if (phase === "error") root.innerHTML = box("승인 카드를 불러오지 못했습니다.", "잠시 뒤 다시 시도해 주세요.", `<div class="acts"><button class="btn ln sm" data-c="reload">다시 시도</button></div>`);
       else if (!list.length) root.innerHTML = box("승인할 카드가 없습니다.", "대화와 회의에서 일정, 할 일, 결정을 찾으면 여기에 모입니다.");
-      else root.innerHTML = [...groups.values()].map((g) => `<section><h3 class="grp">${esc(g[0].view.source.label)} · ${esc(day(g[0].view.source.at))} <span class="mut">${g.length}</span></h3>${g.map(cardHtml).join("")}</section>`).join("");
+      else root.innerHTML = [...groups.values()].map((g) => {
+        const at = g[0].view?.source?.at;
+        const whenLabel = validDate(at) ? ` · ${esc(day(at))}` : "";
+        const items = g.map((c) => {
+          try { return cardHtml(c); }
+          catch (err) { console.error("card render error:", c.card_id, err); return ""; }
+        }).join("");
+        return `<section><h3 class="grp">${esc(g[0].view?.source?.label || "AI 제안")}${whenLabel} <span class="mut">${g.length}</span></h3>${items}</section>`;
+      }).join("");
       if (phase === "ready") onCount(cards.filter(waiting).length);
       if (focus || active) document.getElementById(focus || active)?.focus();
     }

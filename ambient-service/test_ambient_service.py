@@ -233,7 +233,7 @@ class HttpTests(unittest.TestCase):
                             "source_ids": ["1"],
                             "action_type": "create_event",
                             "assignee_id": "UNASSIGNED",
-                            "proposal": {"title": "팀 회의"},
+                            "proposal": {"title": "팀 회의", "start": "내일 13:00", "due": "2026-12-30"},
                             "rationale": "회의 일정 제안",
                             "evidence_quotes": ["내일 회의하자"],
                         },
@@ -264,7 +264,7 @@ class HttpTests(unittest.TestCase):
         pushed = calls[1][1]["cards"]
         self.assertEqual(len(pushed), 1)
         self.assertEqual(pushed[0]["action_type"], "create_event")
-        self.assertEqual(pushed[0]["proposal"], {"title": "팀 회의"})
+        self.assertEqual(pushed[0]["proposal"], {"title": "팀 회의", "due": "2026-12-30"})
 
     def test_pc2_failure_is_isolated(self):
         from pc2_client import Pc2Client
