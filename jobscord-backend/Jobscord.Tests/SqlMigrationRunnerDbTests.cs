@@ -5,7 +5,7 @@ using Xunit;
 
 namespace Jobscord.Tests;
 
-// 빈 PostgreSQL DB에서 SqlMigrationRunner가 000~006 전체 마이그레이션을 자동 적용하고
+// 빈 PostgreSQL DB에서 SqlMigrationRunner가 000~008 전체 마이그레이션을 자동 적용하고
 // 재실행 시 이미 적용된 파일을 건너뛰는지(멱등성) 실제 DB로 검증한다.
 // 환경 변수 JOBSCORD_TEST_PG가 없으면 건너뛴다.
 public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
@@ -53,6 +53,7 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
         Assert.Equal(expectedCount, firstRun.Count);
         Assert.Contains("000_base_schema.sql", firstRun);
         Assert.Contains("006_erd_v1_5_6_tables.sql", firstRun);
+        Assert.Contains("008_drop_unused_duplicate_columns.sql", firstRun);
 
         var secondRun = await SqlMigrationRunner.ApplyAsync(source!, sqlDirectory: sqlDir);
         Assert.Empty(secondRun);
@@ -74,5 +75,28 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
         Assert.Contains("shared_files", tables);
         Assert.Contains("schema_migrations", tables);
         Assert.True(tables.Count >= 31, $"Expected at least 31 tables, got {tables.Count}");
+
+        var columns = (await conn.QueryAsync<string>("""
+            SELECT table_name || '.' || column_name
+            FROM information_schema.columns
+            WHERE table_schema = 'public';
+            """)).ToHashSet();
+
+        string[] removed = [
+            "users.preferred_lang", "users.status", "workspace_invites.status",
+            "workspace_join_requests.invitation_id", "workspace_join_requests.status", "workspace_join_requests.decided_at",
+            "approval_cards.card_type", "approval_cards.payload", "approval_cards.source_message_id", "approval_cards.source_meeting_id",
+            "external_sync_jobs.provider", "external_sync_jobs.action"
+        ];
+        string[] retained = [
+            "users.language", "users.deleted_at", "workspace_invites.cancelled_at", "workspace_invites.expires_at",
+            "workspace_join_requests.invite_id", "workspace_join_requests.approved_at", "workspace_join_requests.rejected_at",
+            "approval_cards.action_type", "approval_cards.form_json", "approval_cards.source_ids",
+            "approval_cards.status", "approval_cards.execution_status", "external_sync_jobs.tool_name", "external_sync_jobs.status",
+            "workspace_members.is_pm", "workspace_members.role", "workspaces.archived_at", "workspaces.status",
+            "workspaces.completed_at", "contact_requests.recipient_email", "contact_requests.recipient_id"
+        ];
+        Assert.All(removed, column => Assert.DoesNotContain(column, columns));
+        Assert.All(retained, column => Assert.Contains(column, columns));
     }
 }
