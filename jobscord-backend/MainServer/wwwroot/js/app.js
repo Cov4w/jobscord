@@ -195,6 +195,9 @@ async function boot() {
   if (params.has("linked") || params.has("error")) {
     if (params.get("linked") === "github") toast(t("boot.githubLinked"));
     if (params.get("error") === "github_already_linked") toast(t("boot.githubAlreadyLinked"));
+    if (params.get("linked") === "google") toast(t("boot.googleLinked"));
+    if (params.get("error") === "google_scope_missing") toast(t("boot.googleScopeMissing"));
+    if (params.get("error") === "google_connect_failed") toast(t("boot.googleFailed"));
     history.replaceState(null, "", location.pathname + location.hash);
   }
   connectHub();
@@ -470,7 +473,7 @@ function topHtml() {
     <div class="wsx"><button class="wsb" data-a="wsm" aria-expanded="${state.wsm}">${logo(18, ws ? wsColor(ws.id) : "#68756F")}<b>${esc(ws?.name || t("top.noWorkspace"))}</b>${ic("chevD", "s")}</button>${menu}</div>
     <nav class="nav" aria-label="${esc(t("nav.label"))}">${NAV.map((k) => `<a href="#${k}" ${cur === k ? 'aria-current="page"' : ""}>${esc(t("nav." + k))}${k === "chat" ? badge(team) : ""}</a>`).join("")}</nav>
     <div class="rt">
-      ${acct("Google", googleOn() ? ["g", t("acct.googleOn")] : ["", t("acct.googleSoon")])}
+      ${acct("Google", googleOn() ? ["g", t("acct.googleOn")] : ["", t("acct.googleOff")])}
       ${acct("GitHub", { ok: ["g", t("common.connected")], again: ["y", t("acct.again")], none: ["", t("acct.none")] }[githubState()])}
       <button class="btn ln sm ctb" data-a="drw" data-v="ct" aria-expanded="${state.drw === "ct"}" aria-label="${esc(dm ? t("top.contactsUnread", { n: dm }) : t("top.contacts"))}">${ic("users", "s")}<span>${esc(t("top.contacts"))}</span>${badge(dm)}</button>
       <a class="me" href="#settings" aria-label="${esc(t("top.meLabel", { name: nameOf(state.me) }))}">${av(state.me, "s")}<span>${esc(nameOf(state.me))}</span></a>
@@ -777,7 +780,9 @@ function vSettings() {
       <div class="acc"><span class="t2"><b>${esc(t("common.logout"))}</b><span>${esc(t("set.logoutDesc"))}</span></span><form method="post" action="/Account/Logout"><button class="btn ln sm">${esc(t("common.logout"))}</button></form></div>
       <div class="acc"><span class="t2"><b>${esc(t("set.quit"))}</b><span>${esc(t("set.quitDesc"))}</span></span><button class="btn ln sm" style="color:var(--redT)" data-a="quit">${esc(t("set.quitButton"))}</button></div></section>
     <section class="panel"><h2>${esc(t("set.external"))}</h2><p class="sub">${esc(t("set.externalDesc"))}</p>
-      <div class="acc"><span class="t2"><b>${esc(t("set.google"))}</b><span>${esc(t(googleOn() ? "common.connected" : "set.googleSoon"))}</span></span>${googleOn() ? `<span class="pill ok">${esc(t("common.connected"))}</span>` : `<span class="pill">${esc(t("common.soon"))}</span>`}</div>
+      <div class="acc"><span class="t2"><b>${esc(t("set.google"))}</b><span>${esc(t(googleOn() ? "set.googleOn" : "set.googleOff"))}</span></span>${googleOn()
+        ? `<button class="btn ln sm" data-a="gunlink" aria-label="${esc(t("set.googleUnlinkLabel"))}">${esc(t("set.unlink"))}</button>`
+        : `<form method="post" action="/api/me/vault/google/connect"><button class="btn sm" aria-label="${esc(t("set.googleLinkLabel"))}">${esc(t("set.link"))}</button></form>`}</div>
       <div class="acc"><span class="t2"><b>GitHub</b><span>${esc(gh === "none" ? t("set.githubNone") : gh === "again" ? t("set.githubAgain") : t("set.githubOn", { name: state.github.username || "" }))}</span></span>${gh === "ok" ? `<button class="btn ln sm" data-a="unlink" aria-label="${esc(t("set.unlinkLabel"))}">${esc(t("set.unlink"))}</button>` : `<a class="btn sm" href="/Account/Link/GitHub">${esc(t(gh === "again" ? "set.relink" : "set.link"))}</a>`}</div></section>
     <section class="panel"><h2>${esc(t("set.lang"))}</h2><p class="sub">${esc(t("set.langDesc"))}</p>${lang ? `<div class="seg" role="group" aria-label="${esc(t("set.lang"))}">${[["ko", "한국어"], ["en", "English"]].map(([k, label]) => `<button data-a="lang" data-v="${k}" lang="${k}" aria-pressed="${lang === k}">${label}</button>`).join("")}</div>` : `<p class="sub m0">${esc(t("set.loadFail"))} <button class="btn tx" data-a="settings">${esc(t("common.retry"))}</button></p>`}</section>
     ${ws ? `<section class="panel"><h2>${esc(t("set.workspace"))}</h2>${aiRowHtml(ws)}<div class="acc"><span class="t2"><b>${esc(t("set.manage"))}</b><span>${esc(ws.name)}</span></span><a class="btn ln sm" href="#manage">${esc(t("set.manageOpen"))}</a></div></section>` : ""}
@@ -1031,6 +1036,17 @@ const ACTIONS = {
   }),
   finish: () => openModal(t("finish.title"), `<p class="sub">${esc(t("finish.desc"))} <b>${esc(t("finish.warn"))}</b></p>${field("fc", t("finish.category"), `<input class="inp" id="fc" maxlength="50" placeholder="${esc(t("finish.categoryPlaceholder"))}" autocomplete="off">`)}`, cancelBtn() + `<button class="btn rd">${esc(t("manage.finish"))}</button>`, "finish"),
   aiedit: () => aiModal(),
+  // WBS 4.3 · Google 캘린더·문서 연결 끊기. 서버가 Google에도 권한 취소를 요청한다.
+  gunlink: () => openModal(t("gunlink.title"), `<p class="sub">${esc(t("gunlink.desc"))}</p>`, cancelBtn() + `<button class="btn rd" data-a="gunlink-ok">${esc(t("set.unlink"))}</button>`),
+  "gunlink-ok": (v, b) => busy(b, async () => {
+    await api("/api/me/vault/google", { method: "DELETE" });
+    const google = state.settings?.connections.find((c) => c.provider === "google");
+    if (google) google.connected = false;
+    renderTop();
+    renderView();
+    closeModal();
+    toast(t("gunlink.done"));
+  }),
   unlink: () => openModal(t("unlink.title"), `<p class="sub">${esc(t("unlink.desc"))}</p>`, cancelBtn() + `<button class="btn rd" data-a="unlink-ok">${esc(t("set.unlink"))}</button>`),
   "unlink-ok": (v, b) => busy(b, async () => {
     await api("/api/me/github", { method: "DELETE" });

@@ -16,4 +16,6 @@ public interface IUserRepository
     Task<bool> DeleteAccountAsync(Guid userId, CancellationToken ct);
     Task<UserSettings?> SettingsAsync(Guid userId, SettingsPatch? patch, CancellationToken ct);
     Task<bool> RevokeVaultAsync(Guid userId, string provider, CancellationToken ct);
+    Task<bool> SaveGoogleVaultTokenAsync(Guid userId, string refreshToken, CancellationToken ct);
+    Task<string?> GetGoogleVaultTokenAsync(Guid userId, CancellationToken ct);
 }

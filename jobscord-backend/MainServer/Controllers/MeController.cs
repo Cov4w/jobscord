@@ -17,7 +17,8 @@ namespace MainServer.Controllers;
 public sealed class MeController(
     IUserRepository users,
     IJwtTokenService jwt,
-    IOptions<RtcServerOptions> rtcOptions) : ControllerBase
+    IOptions<RtcServerOptions> rtcOptions,
+    IGoogleVaultService googleVault) : ControllerBase
 {
     // 로그인 상태 확인 + 내 정보 + RtcServer 주소
     [HttpGet]
@@ -76,12 +77,29 @@ public sealed class MeController(
         return await users.SettingsAsync(User.GetRequiredUserId(), req, ct) is { } settings ? Ok(settings) : Unauthorized();
     }
 
+    // WBS 4.3 · 설정 화면의 [연결하기] (form POST) → Google 동의 화면으로 302.
+    // 인증 쿠키가 SameSite=Strict라 다른 사이트에서 보낸 POST에는 쿠키가 실리지 않는다.
+    // Google 콜백(/api/me/vault/google/callback)은 GoogleVault 인증 핸들러가 처리한다(GoogleVaultService.cs의 AddGoogleVault).
+    [HttpPost("vault/{provider}/connect")]
+    public IActionResult Connect(string provider)
+    {
+        if (provider == "github") return Redirect("/Account/Link/GitHub");
+        if (provider != "google") return BadRequest();
+
+        var props = new AuthenticationProperties { RedirectUri = "/?linked=google#settings" };
+        props.Items["link_user_id"] = User.GetRequiredUserId().ToString();
+        return Challenge(props, GoogleVaultService.Scheme);
+    }
+
     [HttpDelete("vault/{provider}"), Mutation]
     public async Task<IActionResult> Revoke(string provider, CancellationToken ct)
     {
         var id = User.GetRequiredUserId();
         if (provider is not ("google" or "github")) return BadRequest();
-        return await users.RevokeVaultAsync(id, provider, ct) ? NoContent() : BadRequest();
+        var revoked = provider == "google"
+            ? await googleVault.DisconnectAsync(id, ct)
+            : await users.RevokeVaultAsync(id, provider, ct);
+        return revoked ? NoContent() : BadRequest();
     }
 
     [HttpGet("archives")]
