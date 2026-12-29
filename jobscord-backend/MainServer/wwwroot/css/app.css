@@ -578,3 +578,10 @@ textarea.inp { padding: 10px 14px; min-height: 78px; resize: vertical; line-heig
 }
 .fab .badge { position: absolute; top: -5px; right: -5px; }
 .cardh { margin: 0; padding: 12px 16px; font-size: 15px; border-bottom: 1px solid var(--line2); }
+
+/* 연락처 창 (WBS 7.7) */
+.cttools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 8px; }
+.cth { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--ink2); }
+.drb .li .btn + .btn { margin-left: -4px; }
+.mlist { display: grid; gap: 2px; max-height: 50vh; overflow: auto; }
+.modal .stack .btn { width: 100%; justify-content: center; }
