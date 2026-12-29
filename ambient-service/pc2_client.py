@@ -4,6 +4,7 @@ import logging
 import os
 import re
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 
@@ -15,14 +16,21 @@ ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+
 
 P1_SYSTEM_PROMPT = (
     "You are Puzzle's stateless ambient extraction assistant. "
-    "Use only the provided events, recent_context, and current_time_kst. "
+    "Use only the provided events, recent_context, open_pending_cards, and current_time_kst. "
     "Output ONLY a JSON array of candidate objects. If there is no actionable item, output []. "
     "Each object MUST have: source_ids (array of uttr_id strings), action_type "
     "(one of: create_event, update_event, todo, decision, summary), assignee_id "
     "(speaker_id or 'UNASSIGNED'), proposal (object with only values stated in text, e.g. title, start, end, due, content), "
     "rationale (short Korean reason), evidence_quotes (array of exact substrings from raw_text, same length as source_ids). "
-    "For proposal.start, proposal.end, and proposal.due: ALWAYS convert relative expressions using current_time_kst into strict ISO-8601 "
-    "(e.g. '2026-12-30T15:00:00+09:00' or '2026-12-30'). NEVER output relative text like '내일 13:00' or '13:00'. "
+    "Korean multi-turn rules (from 1217_date_test): "
+    "1) If time/date changed or was narrowed down across messages (e.g. '내일 회의' -> '13시 어때요' -> '그럼 13시에 봐요'), use the LAST agreed value. "
+    "2) In work context without AM/PM, 1~7 o'clock means PM (13:00~19:00). "
+    "3) Ignore jokes, dismissals, or casual banter (e.g. '싫어요', '무슨 회의야 밥 먹자'). "
+    "4) ALWAYS convert relative expressions using current_time_kst into strict ISO-8601 "
+    "(e.g. '2026-12-30T13:00:00+09:00' or '2026-12-30'). NEVER output relative text like '내일 13:00'. "
+    "5) MERGE RULE: If open_pending_cards already has a pending card for the same topic/meeting/todo, "
+    "DO NOT create a duplicate card; instead include merge_card_id (that card's card_id) and expected_version (that card's version) "
+    "with the updated proposal fields and the new evidence_quotes. "
     "Never invent values not in the text. One object per actionable item."
 )
 
@@ -43,10 +51,20 @@ def _strip_fences(text):
     return m.group(1).strip() if m else cleaned
 
 
-def validate_candidates(raw_items, events):
+def validate_candidates(raw_items, events, recent_context=None, open_pending=None):
     if not isinstance(raw_items, list):
         return []
-    by_id = {e["uttr_id"]: e["raw_text"] for e in events}
+    by_id = {}
+    for row in (recent_context or []):
+        if isinstance(row, dict) and "uttr_id" in row and "raw_text" in row:
+            by_id[row["uttr_id"]] = row["raw_text"]
+    for row in events:
+        by_id[row["uttr_id"]] = row["raw_text"]
+    pending_by_id = {
+        str(c["card_id"]): int(c["version"])
+        for c in (open_pending or [])
+        if isinstance(c, dict) and c.get("card_id") and isinstance(c.get("version"), int)
+    }
     source_type = events[0].get("source_type", "chat") if events else "chat"
     ws_id = events[0]["workspace_id"] if events else ""
     valid = []
@@ -74,9 +92,15 @@ def validate_candidates(raw_items, events):
             assignee = "UNASSIGNED"
         rationale = item.get("rationale")
         rationale = rationale.strip() if isinstance(rationale, str) and rationale.strip() else None
+        merge_id = item.get("merge_card_id")
+        merge_ver = item.get("expected_version")
+        if isinstance(merge_id, str) and merge_id in pending_by_id:
+            expected_ver = merge_ver if isinstance(merge_ver, int) and merge_ver > 0 else pending_by_id[merge_id]
+        else:
+            merge_id, expected_ver = None, None
         key_seed = f"{ws_id}:{source_type}:{','.join(sids)}:{action}:{idx}"
         idem = hashlib.sha256(key_seed.encode()).hexdigest()[:32]
-        valid.append({
+        cand = {
             "source_type": source_type,
             "source_ids": sids,
             "action_type": action,
@@ -85,7 +109,11 @@ def validate_candidates(raw_items, events):
             "rationale": rationale,
             "evidence_quotes": quotes,
             "idempotency_key": idem,
-        })
+        }
+        if merge_id is not None:
+            cand["merge_card_id"] = merge_id
+            cand["expected_version"] = expected_ver
+        valid.append(cand)
     return valid
 
 
@@ -106,17 +134,31 @@ class Pc2Client:
     def configured(self):
         return bool(self.base_url)
 
-    def _post_json(self, url, body, headers):
-        req = urllib.request.Request(
-            url,
-            data=json.dumps(body).encode("utf-8"),
-            headers={"Content-Type": "application/json", **headers},
-            method="POST",
-        )
-        with self.opener(req, timeout=self.timeout) as resp:
+    def _request_json(self, url, headers, body=None, timeout=None):
+        data = json.dumps(body).encode("utf-8") if body is not None else None
+        req_headers = {**headers}
+        if data is not None:
+            req_headers["Content-Type"] = "application/json"
+        req = urllib.request.Request(url, data=data, headers=req_headers, method="POST" if data is not None else "GET")
+        with self.opener(req, timeout=timeout or self.timeout) as resp:
             return json.loads(resp.read().decode("utf-8"))
 
-    def extract_p1(self, payload):
+    def fetch_open_pending(self, workspace_id):
+        if not workspace_id or not self.main_server_url or not self.internal_secret.strip():
+            return []
+        try:
+            qs = urllib.parse.urlencode({"workspace_id": workspace_id})
+            res = self._request_json(
+                f"{self.main_server_url}/internal/ai-cards/pending?{qs}",
+                {"X-Internal-Secret": self.internal_secret},
+                timeout=3.0,
+            )
+            return res if isinstance(res, list) else []
+        except (urllib.error.URLError, TimeoutError, ValueError, TypeError) as exc:
+            log.warning("Fetch open pending cards failed: %s", exc)
+            return []
+
+    def extract_p1(self, payload, open_pending=None):
         if not self.configured:
             return []
         events = payload.get("events", [])
@@ -125,6 +167,7 @@ class Pc2Client:
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
         prompt_payload = {
             **payload,
+            "open_pending_cards": open_pending or [],
             "timezone": "Asia/Seoul",
             "current_time_kst": datetime.now(KST).isoformat(timespec="seconds"),
         }
@@ -137,14 +180,15 @@ class Pc2Client:
             ],
         }
         try:
-            log.info("Calling PC2 P1 model=%s events=%d", self.model, len(events))
-            res = self._post_json(f"{self.base_url}/chat/completions", body, headers)
+            log.info("Calling PC2 P1 model=%s events=%d open_pending=%d",
+                     self.model, len(events), len(open_pending or []))
+            res = self._request_json(f"{self.base_url}/chat/completions", headers, body=body)
             content = res["choices"][0]["message"]["content"]
             parsed = json.loads(_strip_fences(content))
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError, TypeError) as exc:
             log.warning("PC2 P1 call failed (isolated per NFR-13): %s", exc)
             return []
-        valid = validate_candidates(parsed, events)
+        valid = validate_candidates(parsed, events, payload.get("recent_context"), open_pending)
         log.info("PC2 P1 returned raw=%d valid=%d", len(parsed) if isinstance(parsed, list) else -1, len(valid))
         return valid
 
@@ -152,14 +196,16 @@ class Pc2Client:
         if not cards or not self.main_server_url or not self.internal_secret.strip():
             return 0
         try:
-            res = self._post_json(
+            res = self._request_json(
                 f"{self.main_server_url}/internal/ai-cards",
-                {"workspace_id": workspace_id, "cards": cards},
                 {"X-Internal-Secret": self.internal_secret},
+                body={"workspace_id": workspace_id, "cards": cards},
             )
             inserted = int(res.get("inserted", 0))
-            log.info("Pushed %d/%d cards to MainServer for workspace=%s", inserted, len(cards), workspace_id)
-            return inserted
+            merged = int(res.get("merged", 0))
+            log.info("Pushed cards to MainServer workspace=%s inserted=%d merged=%d total=%d",
+                     workspace_id, inserted, merged, len(cards))
+            return inserted + merged
         except (urllib.error.URLError, TimeoutError, ValueError, TypeError) as exc:
             log.warning("MainServer card push failed: %s", exc)
             return 0
@@ -169,6 +215,8 @@ class Pc2Client:
             events = job["payload"].get("events", [])
             if not events:
                 return 0
-            cards = self.extract_p1(job["payload"])
-            return self.push_cards(events[0]["workspace_id"], cards)
+            ws_id = events[0]["workspace_id"]
+            open_pending = self.fetch_open_pending(ws_id)
+            cards = self.extract_p1(job["payload"], open_pending=open_pending)
+            return self.push_cards(ws_id, cards)
         return 0

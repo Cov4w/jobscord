@@ -225,7 +225,10 @@ class HttpTests(unittest.TestCase):
                 pass
 
         def fake_opener(req, timeout=0):
-            calls.append((req.full_url, json.loads(req.data.decode()), dict(req.header_items())))
+            body = json.loads(req.data.decode()) if req.data else None
+            calls.append((req.full_url, body, dict(req.header_items())))
+            if "/internal/ai-cards/pending" in req.full_url:
+                return FakeResp([])
             if req.full_url.endswith("/chat/completions"):
                 return FakeResp({
                     "choices": [{"message": {"content": json.dumps([
@@ -247,7 +250,7 @@ class HttpTests(unittest.TestCase):
                         },
                     ])}}]
                 })
-            return FakeResp({"inserted": 1})
+            return FakeResp({"inserted": 1, "merged": 0})
 
         self.app.pc2 = Pc2Client(
             base_url="http://pc2.local:8000/v1",
@@ -258,13 +261,78 @@ class HttpTests(unittest.TestCase):
         )
         self.request("events/chat", event(1, "내일 회의하자"))
         self.assertTrue(self.app.process_one())
-        self.assertEqual(len(calls), 2)
-        self.assertTrue(calls[0][0].endswith("/chat/completions"))
-        self.assertEqual(calls[1][0], "http://main_server:8080/internal/ai-cards")
-        pushed = calls[1][1]["cards"]
+        self.assertEqual(len(calls), 3)
+        self.assertIn("/internal/ai-cards/pending", calls[0][0])
+        self.assertTrue(calls[1][0].endswith("/chat/completions"))
+        self.assertEqual(calls[2][0], "http://main_server:8080/internal/ai-cards")
+        pushed = calls[2][1]["cards"]
         self.assertEqual(len(pushed), 1)
         self.assertEqual(pushed[0]["action_type"], "create_event")
         self.assertEqual(pushed[0]["proposal"], {"title": "팀 회의", "due": "2026-12-30"})
+
+    def test_multiturn_followup_gate_and_pending_merge(self):
+        from pc2_client import Pc2Client
+
+        self.assertFalse(self.request("events/chat", event(1, "그럼 13시에 봐요", ws="cold"))["dispatched"])
+        self.assertTrue(self.request("events/chat", event(1, "내일 UI확정 회의 하시죠"))["dispatched"])
+        self.pop()
+        self.assertTrue(self.request("events/chat", event(2, "13시 어때요"))["dispatched"])
+        self.pop()
+        self.assertTrue(self.request("events/chat", event(3, "그럼 13시에 봐요"))["dispatched"])
+
+        calls = []
+
+        class FakeResp:
+            def __init__(self, payload):
+                self.payload = json.dumps(payload).encode()
+            def read(self):
+                return self.payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+
+        def fake_opener(req, timeout=0):
+            body = json.loads(req.data.decode()) if req.data else None
+            calls.append((req.full_url, body))
+            if "/internal/ai-cards/pending" in req.full_url:
+                return FakeResp([{
+                    "card_id": "c1",
+                    "version": 1,
+                    "action_type": "create_event",
+                    "proposal": {"title": "UI확정 회의"},
+                }])
+            if req.full_url.endswith("/chat/completions"):
+                return FakeResp({
+                    "choices": [{"message": {"content": json.dumps([{
+                        "merge_card_id": "c1",
+                        "expected_version": 1,
+                        "source_ids": ["1", "3"],
+                        "action_type": "create_event",
+                        "assignee_id": "UNASSIGNED",
+                        "proposal": {"title": "UI확정 회의", "start": "2026-12-30T13:00:00+09:00"},
+                        "rationale": "13시로 시간 확정",
+                        "evidence_quotes": ["내일 UI확정 회의 하시죠", "그럼 13시에 봐요"],
+                    }])}}]
+                })
+            return FakeResp({"inserted": 0, "merged": 1})
+
+        self.app.pc2 = Pc2Client(
+            base_url="http://pc2.local:8000/v1",
+            model="qwen4",
+            main_server_url="http://main_server:8080",
+            internal_secret="secret",
+            opener=fake_opener,
+        )
+        self.assertTrue(self.app.process_one())
+        self.assertEqual(len(calls), 3)
+        prompt_json = json.loads(calls[1][1]["messages"][1]["content"])
+        self.assertEqual(prompt_json["open_pending_cards"][0]["card_id"], "c1")
+        pushed = calls[2][1]["cards"]
+        self.assertEqual(len(pushed), 1)
+        self.assertEqual(pushed[0]["merge_card_id"], "c1")
+        self.assertEqual(pushed[0]["expected_version"], 1)
+        self.assertEqual(pushed[0]["proposal"]["start"], "2026-12-30T13:00:00+09:00")
 
     def test_pc2_failure_is_isolated(self):
         from pc2_client import Pc2Client

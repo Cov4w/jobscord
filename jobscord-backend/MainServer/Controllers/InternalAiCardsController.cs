@@ -15,7 +15,9 @@ public record InternalCardCandidate(
     JsonElement proposal,
     string? rationale,
     JsonElement evidence_quotes,
-    string idempotency_key);
+    string idempotency_key,
+    Guid? merge_card_id = null,
+    int? expected_version = null);
 
 public record InternalCardBatch(Guid workspace_id, IReadOnlyList<InternalCardCandidate> cards);
 
@@ -30,21 +32,55 @@ public sealed class InternalAiCardsController(
     private static readonly HashSet<string> AllowedActions =
         ["create_event", "update_event", "todo", "decision", "summary"];
 
+    private bool IsAuthorized(out string secret)
+    {
+        secret = config["AmbientServer:InternalSecret"] ?? config["AMBIENT_INTERNAL_SECRET"] ?? string.Empty;
+        var supplied = Request.Headers["X-Internal-Secret"].ToString();
+        return !string.IsNullOrWhiteSpace(secret) && !string.IsNullOrEmpty(supplied)
+            && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(secret), Encoding.UTF8.GetBytes(supplied));
+    }
+
+    [HttpGet("pending")]
+    public async Task<IActionResult> Pending([FromQuery] Guid workspace_id, CancellationToken ct)
+    {
+        if (!IsAuthorized(out _)) return Unauthorized();
+        if (workspace_id == Guid.Empty) return BadRequest();
+
+        await using var conn = await source.OpenConnectionAsync(ct);
+        const string sql = """
+            SELECT jsonb_build_object(
+                'card_id', id,
+                'version', version,
+                'action_type', action_type,
+                'proposal', form_json,
+                'evidence_quotes', evidence_quotes,
+                'created_at', created_at)::text
+            FROM approval_cards
+            WHERE workspace_id = @workspaceId
+              AND status = 'pending'
+              AND created_at >= now() - interval '10 minutes'
+            ORDER BY created_at DESC
+            LIMIT 10
+            """;
+        var rows = await conn.QueryAsync<string>(new CommandDefinition(sql, new { workspaceId = workspace_id }, cancellationToken: ct));
+        var parsed = rows.Select(r => JsonSerializer.Deserialize<JsonElement>(r)).ToList();
+        return Ok(parsed);
+    }
+
     [HttpPost]
     public async Task<IActionResult> Ingest(InternalCardBatch batch, CancellationToken ct)
     {
-        var expected = config["AmbientServer:InternalSecret"] ?? config["AMBIENT_INTERNAL_SECRET"];
-        var supplied = Request.Headers["X-Internal-Secret"].ToString();
-        if (string.IsNullOrWhiteSpace(expected) || string.IsNullOrEmpty(supplied)
-            || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(expected), Encoding.UTF8.GetBytes(supplied)))
-            return Unauthorized();
+        if (!IsAuthorized(out var expected)) return Unauthorized();
 
         if (batch.workspace_id == Guid.Empty || batch.cards is null || batch.cards.Count == 0 || batch.cards.Count > 20)
             return BadRequest();
 
         await using var conn = await source.OpenConnectionAsync(ct);
         var created = new List<(Guid CardId, string ActionType, string? Title)>();
-        const string sql = """
+        var insertedCount = 0;
+        var mergedCount = 0;
+
+        const string insertSql = """
             INSERT INTO approval_cards (
                 workspace_id, source_type, source_ids, action_type, status,
                 assignee_id, rationale, evidence_quotes, form_json, idempotency_key)
@@ -52,6 +88,28 @@ public sealed class InternalAiCardsController(
                 @workspaceId, @sourceType, @sourceIds::jsonb, @actionType, 'pending',
                 @assigneeId, @rationale, @evidenceQuotes::jsonb, @formJson::jsonb, @idempotencyKey)
             ON CONFLICT (idempotency_key) DO NOTHING
+            RETURNING id
+            """;
+
+        // 사용자가 수동 편집(version 증가)했거나 이미 승인/반려한 카드는 덮어쓰지 않음
+        const string mergeSql = """
+            UPDATE approval_cards
+            SET form_json = form_json || @formJson::jsonb,
+                source_ids = (
+                    SELECT jsonb_agg(DISTINCT val)
+                    FROM jsonb_array_elements(source_ids || @sourceIds::jsonb) AS val
+                ),
+                evidence_quotes = (
+                    SELECT jsonb_agg(DISTINCT val)
+                    FROM jsonb_array_elements(evidence_quotes || @evidenceQuotes::jsonb) AS val
+                ),
+                rationale = COALESCE(@rationale, rationale),
+                version = version + 1,
+                updated_at = now()
+            WHERE id = @mergeCardId
+              AND workspace_id = @workspaceId
+              AND status = 'pending'
+              AND version = @expectedVersion
             RETURNING id
             """;
 
@@ -65,7 +123,35 @@ public sealed class InternalAiCardsController(
                 continue;
 
             var formJson = card.proposal.ValueKind == JsonValueKind.Object ? card.proposal.GetRawText() : "{}";
-            var cardId = await conn.ExecuteScalarAsync<Guid?>(new CommandDefinition(sql, new
+            string? title = null;
+            if (card.proposal.ValueKind == JsonValueKind.Object)
+            {
+                if (card.proposal.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String) title = t.GetString();
+                else if (card.proposal.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String) title = c.GetString();
+            }
+
+            if (card.merge_card_id is { } mergeId && card.expected_version is { } expectedVer and > 0)
+            {
+                var updatedId = await conn.ExecuteScalarAsync<Guid?>(new CommandDefinition(mergeSql, new
+                {
+                    mergeCardId = mergeId,
+                    workspaceId = batch.workspace_id,
+                    expectedVersion = expectedVer,
+                    formJson,
+                    sourceIds = card.source_ids.GetRawText(),
+                    evidenceQuotes = card.evidence_quotes.GetRawText(),
+                    rationale = card.rationale
+                }, cancellationToken: ct));
+
+                if (updatedId is { } mid)
+                {
+                    mergedCount++;
+                    created.Add((mid, card.action_type, title));
+                }
+                continue;
+            }
+
+            var cardId = await conn.ExecuteScalarAsync<Guid?>(new CommandDefinition(insertSql, new
             {
                 workspaceId = batch.workspace_id,
                 sourceType = card.source_type,
@@ -80,12 +166,7 @@ public sealed class InternalAiCardsController(
 
             if (cardId is { } id)
             {
-                string? title = null;
-                if (card.proposal.ValueKind == JsonValueKind.Object)
-                {
-                    if (card.proposal.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String) title = t.GetString();
-                    else if (card.proposal.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String) title = c.GetString();
-                }
+                insertedCount++;
                 created.Add((id, card.action_type, title));
             }
         }
@@ -96,7 +177,7 @@ public sealed class InternalAiCardsController(
             _ = NotifyRtcAsync(rtcInternalUrl.TrimEnd('/'), expected, batch.workspace_id, created);
         }
 
-        return StatusCode(StatusCodes.Status201Created, new { inserted = created.Count });
+        return StatusCode(StatusCodes.Status201Created, new { inserted = insertedCount, merged = mergedCount });
     }
 
     private async Task NotifyRtcAsync(string rtcBaseUrl, string secret, Guid workspaceId,
