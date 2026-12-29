@@ -90,6 +90,16 @@ public class MeControllerTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void GoogleLoginSetsPersistenceFromRememberFlag(bool remember)
+    {
+        var result = Assert.IsType<ChallengeResult>(new AccountController().Login(null, remember));
+        Assert.Equal(remember, result.Properties?.IsPersistent);
+        Assert.Equal(remember, result.Properties?.ExpiresUtc is not null);
+    }
+
+    [Theory]
     [InlineData("google", true, true)]
     [InlineData("github", true, true)]
     [InlineData("unknown", true, false)]
