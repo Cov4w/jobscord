@@ -11,14 +11,20 @@ public sealed class AiCardRepository(NpgsqlDataSource source) : IAiCardRepositor
         jsonb_build_object('card_id', id, 'workspace_id', workspace_id, 'source_type', source_type,
             'source_ids', source_ids, 'action_type', action_type, 'status', status, 'assignee_id', assignee_id,
             'proposal', form_json, 'rationale', rationale, 'evidence_quotes', evidence_quotes,
-            'version', version, 'idempotency_key', idempotency_key)::text
+            'version', version, 'idempotency_key', idempotency_key, 'execution_status', execution_status)::text
         """;
+
+    private static ApprovalCard Parse(string json, DateTimeOffset createdAt)
+    {
+        var card = JsonSerializer.Deserialize<ApprovalCard>(json)!;
+        return card with { view = CardView.From(card, createdAt) };
+    }
 
     public async Task<IReadOnlyList<ApprovalCard>> ListAsync(Guid workspaceId, string? status, string? sourceType, CancellationToken ct)
     {
         await using var conn = await source.OpenConnectionAsync(ct);
-        var rows = await conn.QueryAsync<string>(new CommandDefinition($"""
-            SELECT {Card} FROM approval_cards
+        var rows = await conn.QueryAsync<(string Json, DateTimeOffset CreatedAt)>(new CommandDefinition($"""
+            SELECT {Card}, created_at FROM approval_cards
             WHERE workspace_id = @workspaceId
               AND (@status::text IS NULL OR status = @status)
               AND (@sourceType::text IS NULL OR source_type = @sourceType)
@@ -26,17 +32,17 @@ public sealed class AiCardRepository(NpgsqlDataSource source) : IAiCardRepositor
               AND NOT (status = 'pending' AND created_at < now() - interval '30 days')
             ORDER BY created_at DESC, id
             """, new { workspaceId, status, sourceType }, cancellationToken: ct));
-        return rows.Select(row => JsonSerializer.Deserialize<ApprovalCard>(row)!).ToList();
+        return rows.Select(row => Parse(row.Json, row.CreatedAt)).ToList();
     }
 
     public async Task<CardDetail?> GetAsync(Guid workspaceId, Guid cardId, CancellationToken ct)
     {
         await using var conn = await source.OpenConnectionAsync(ct);
-        var row = await conn.QuerySingleOrDefaultAsync<(string Json, string? Execution)>(new CommandDefinition($"""
-            SELECT {Card}, execution_status FROM approval_cards WHERE workspace_id = @workspaceId AND id = @cardId
+        var row = await conn.QuerySingleOrDefaultAsync<(string Json, string? Execution, DateTimeOffset CreatedAt)>(new CommandDefinition($"""
+            SELECT {Card}, execution_status, created_at FROM approval_cards WHERE workspace_id = @workspaceId AND id = @cardId
             """, new { workspaceId, cardId }, cancellationToken: ct));
         if (row.Json is null) return null;
-        var card = JsonSerializer.Deserialize<ApprovalCard>(row.Json)!;
+        var card = Parse(row.Json, row.CreatedAt);
         return new(card, card.proposal, row.Execution);
     }
 
@@ -54,6 +60,14 @@ public sealed class AiCardRepository(NpgsqlDataSource source) : IAiCardRepositor
         WriteAsync("""
             UPDATE approval_cards SET status = 'rejected', reject_reason = @reason, version = version + 1, updated_at = now()
             WHERE workspace_id = @workspaceId AND id = @cardId AND status = 'pending' AND version = @expected_version
+            """, new { workspaceId, cardId, request.expected_version, request.reason }, ct);
+
+    public Task<ApprovalCard?> CorrectAsync(Guid workspaceId, Guid cardId, RejectCard request, CancellationToken ct) =>
+        WriteAsync("""
+            UPDATE approval_cards SET status = 'rejected', reject_reason = COALESCE(@reason, 'FP_CORRECT'),
+                version = version + 1, updated_at = now()
+            WHERE workspace_id = @workspaceId AND id = @cardId AND source_type = 'chat' AND status = 'pending'
+              AND created_at >= now() - interval '30 days' AND version = @expected_version
             """, new { workspaceId, cardId, request.expected_version, request.reason }, ct);
 
     public Task<ApprovalCard?> RetryAsync(Guid workspaceId, Guid cardId, RetryCard request, CancellationToken ct) =>
@@ -109,8 +123,8 @@ public sealed class AiCardRepository(NpgsqlDataSource source) : IAiCardRepositor
     private async Task<ApprovalCard?> WriteAsync(string sql, object args, CancellationToken ct)
     {
         await using var conn = await source.OpenConnectionAsync(ct);
-        var json = await conn.QuerySingleOrDefaultAsync<string>(new CommandDefinition(
-            sql + " RETURNING " + Card, args, cancellationToken: ct));
-        return json is null ? null : JsonSerializer.Deserialize<ApprovalCard>(json);
+        var row = await conn.QuerySingleOrDefaultAsync<(string Json, DateTimeOffset CreatedAt)>(new CommandDefinition(
+            sql + " RETURNING " + Card + ", created_at", args, cancellationToken: ct));
+        return row.Json is null ? null : Parse(row.Json, row.CreatedAt);
     }
 }

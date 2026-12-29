@@ -93,14 +93,16 @@ public sealed class WorkspacesController(
             : Ok(ws);
     }
 
-    // 워크스페이스 멤버 목록 (멤버만 조회 가능)
+    // 워크스페이스 멤버 목록 (멤버만 조회 가능, 이메일·login 비노출)
     [HttpGet("{workspaceId:guid}/members")]
     public async Task<IActionResult> Members(Guid workspaceId, CancellationToken ct)
     {
         if (!await membership.IsMemberAsync(workspaceId, User.GetRequiredUserId(), ct))
             return Forbid();
 
-        return Ok(await workspaces.GetMembersAsync(workspaceId, ct));
+        return Ok((await workspaces.GetMembersAsync(workspaceId, ct))
+            .Select(u => new PublicUserDto(u.Id, u.Name, u.AvatarUrl))
+            .ToList());
     }
 
     private Guid Actor => User.GetRequiredUserId();

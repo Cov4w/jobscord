@@ -17,12 +17,14 @@ public sealed class AiCardsController(IWorkspaceMembershipRepository members, IA
         members.IsMemberAsync(workspaceId, User.GetRequiredUserId(), ct);
 
     private ConflictObjectResult VersionConflict() => Conflict(new { error = "VERSION_CONFLICT" });
+    private static ApprovalCard WithView(ApprovalCard card) => card.view is null ? card with { view = CardView.From(card) } : card;
 
     [HttpGet]
     public async Task<IActionResult> List(Guid workspaceId, string? status, string? source_type, CancellationToken ct)
     {
         if (!await IsMember(workspaceId, ct)) return Forbid();
-        return Ok(await cards.ListAsync(workspaceId, status, source_type, ct));
+        var list = await cards.ListAsync(workspaceId, status, source_type, ct);
+        return Ok(list.Select(WithView).ToList());
     }
 
     [HttpGet("{cardId:guid}")]
@@ -30,7 +32,7 @@ public sealed class AiCardsController(IWorkspaceMembershipRepository members, IA
     {
         if (!await IsMember(workspaceId, ct)) return Forbid();
         var detail = await cards.GetAsync(workspaceId, cardId, ct);
-        return detail is null ? NotFound() : Ok(detail);
+        return detail is null ? NotFound() : Ok(detail with { card = WithView(detail.card) });
     }
 
     [HttpPatch("{cardId:guid}"), Mutation]
@@ -39,7 +41,7 @@ public sealed class AiCardsController(IWorkspaceMembershipRepository members, IA
         if (!await IsMember(workspaceId, ct)) return Forbid();
         if (request.expected_version <= 0 || request.form is not { ValueKind: JsonValueKind.Object }) return BadRequest();
         var card = await cards.UpdateAsync(workspaceId, cardId, request, false, ct);
-        return card is null ? VersionConflict() : Ok(card);
+        return card is null ? VersionConflict() : Ok(WithView(card));
     }
 
     [HttpPost("{cardId:guid}/approve"), Mutation]
@@ -68,7 +70,15 @@ public sealed class AiCardsController(IWorkspaceMembershipRepository members, IA
     {
         if (!await IsMember(workspaceId, ct)) return Forbid();
         var card = await cards.RejectAsync(workspaceId, cardId, request, ct);
-        return card is null ? VersionConflict() : Ok(card);
+        return card is null ? VersionConflict() : Ok(WithView(card));
+    }
+
+    [HttpPost("{cardId:guid}/correct"), Mutation]
+    public async Task<IActionResult> Correct(Guid workspaceId, Guid cardId, RejectCard request, CancellationToken ct)
+    {
+        if (!await IsMember(workspaceId, ct)) return Forbid();
+        var card = await cards.CorrectAsync(workspaceId, cardId, request, ct);
+        return card is null ? VersionConflict() : Ok(WithView(card));
     }
 
     [HttpPost("{cardId:guid}/retry"), Mutation]
@@ -83,9 +93,10 @@ public sealed class AiCardsController(IWorkspaceMembershipRepository members, IA
     {
         var outcome = await execution.ExecuteAsync(card, User.GetRequiredUserId(), ct);
         if (retry && outcome.BlockedUnknownResult) return Conflict(new { error = "UNKNOWN_RESULT" });
+        var resultCard = WithView(outcome.Card with { execution_status = outcome.ExecutionStatus });
         return Accepted(new
         {
-            card = outcome.Card, event_id = outcome.Card.IdempotencyKey,
+            card = resultCard, event_id = resultCard.IdempotencyKey,
             execution_status = outcome.ExecutionStatus, result_id = outcome.ResultId, error = outcome.ErrorCode
         });
     }

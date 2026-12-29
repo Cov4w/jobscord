@@ -69,18 +69,25 @@ public class UiSupportApisTests
         Assert.IsType<ForbidResult>(await cards.Patch(workspace, id, new(1, Form), default));
         Assert.IsType<ForbidResult>(await cards.Approve(workspace, id, new(1, null), default));
         Assert.IsType<ForbidResult>(await cards.Reject(workspace, id, new(1), default));
+        Assert.IsType<ForbidResult>(await cards.Correct(workspace, id, new(1), default));
         Assert.IsType<ForbidResult>(await cards.Retry(workspace, id, new(1, "event"), default));
     }
 
     [Fact]
     public async Task ListAndDetail()
     {
+        repo.Card = repo.Card with { execution_status = "failed" };
         var list = Assert.IsType<OkObjectResult>(await cards.List(workspace, "pending", "chat", default));
         var json = JsonSerializer.SerializeToElement(list.Value, JsonSerializerOptions.Web)[0];
         Assert.Equal(id, json.GetProperty("card_id").GetGuid());
+        Assert.Equal("failed", json.GetProperty("execution_status").GetString());
+        Assert.Equal("event_create", json.GetProperty("view").GetProperty("kind").GetString());
+        Assert.Equal("Meeting", json.GetProperty("view").GetProperty("title").GetString());
         Assert.Equal("event", json.Deserialize<ApprovalCard>()!.IdempotencyKey);
         var detail = Assert.IsType<OkObjectResult>(await cards.Detail(workspace, id, default));
-        Assert.Equal(Form, Assert.IsType<CardDetail>(detail.Value).form);
+        var detailVal = Assert.IsType<CardDetail>(detail.Value);
+        Assert.Equal(Form, detailVal.form);
+        Assert.NotNull(detailVal.card.view);
         Assert.IsType<NotFoundResult>(await cards.Detail(workspace, Guid.NewGuid(), default));
     }
 
@@ -120,6 +127,19 @@ public class UiSupportApisTests
         Conflict(await cards.Reject(workspace, id, new(2), default));
         var result = Assert.IsType<OkObjectResult>(await cards.Reject(workspace, id, new(1, "reason"), default));
         Assert.Equal("rejected", Assert.IsType<ApprovalCard>(result.Value).status);
+    }
+
+    [Fact]
+    public async Task CorrectChecksVersionAndChatSource()
+    {
+        Conflict(await cards.Correct(workspace, id, new(2), default));
+        repo.Card = repo.Card with { source_type = "voice" };
+        Conflict(await cards.Correct(workspace, id, new(1), default));
+        repo.Card = repo.Card with { source_type = "chat" };
+        var result = Assert.IsType<OkObjectResult>(await cards.Correct(workspace, id, new(1), default));
+        var card = Assert.IsType<ApprovalCard>(result.Value);
+        Assert.Equal("rejected", card.status);
+        Assert.NotNull(card.view);
     }
 
     [Fact]
@@ -189,6 +209,9 @@ public class UiSupportApisTests
 
         public Task<ApprovalCard?> RejectAsync(Guid workspaceId, Guid cardId, RejectCard request, CancellationToken ct) =>
             Change(request.expected_version, "rejected");
+
+        public Task<ApprovalCard?> CorrectAsync(Guid workspaceId, Guid cardId, RejectCard request, CancellationToken ct) =>
+            Card.source_type == "chat" ? Change(request.expected_version, "rejected") : Task.FromResult<ApprovalCard?>(null);
 
         public Task<ApprovalCard?> RetryAsync(Guid workspaceId, Guid cardId, RetryCard request, CancellationToken ct) =>
             Task.FromResult(Card.status == "approved" && Card.version == request.expected_version &&
