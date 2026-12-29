@@ -1,5 +1,6 @@
 -- WBS 4.2: 워크스페이스 PM 1명(FN-003, 12/28 팀 결정 D-8)과 생성 시 기본 채널(FN-004)
--- 여러 번 실행해도 결과가 같다(멱등). 006(ERD v1.5.6)과 순서에 상관없이 적용할 수 있다.
+-- 006(ERD v1.5.6) 다음에 적용한다. 여러 번 실행해도 결과가 같다(멱등).
+-- 코드는 is_pm·archived_at(001)을 기준으로 쓰고, 006이 추가한 role·status·completed_at도 같은 값으로 맞춘다.
 
 -- 1) PM은 워크스페이스마다 1명.
 --    이전 규칙(PM 수 x 2 < 전체 인원)으로 PM이 여러 명인 워크스페이스는
@@ -19,7 +20,18 @@ WHERE r.workspace_id = m.workspace_id AND r.user_id = m.user_id AND r.rn > 1;
 CREATE UNIQUE INDEX IF NOT EXISTS workspace_members_single_pm
     ON workspace_members (workspace_id) WHERE is_pm;
 
--- 2) 기본 채널. 006과 같은 정의라 어느 쪽을 먼저 적용해도 된다.
+-- 006의 role을 is_pm에 맞춘다. role도 PM 1명 유일 인덱스가 있어 내리는 쪽을 먼저 한다.
+UPDATE workspace_members SET role = 'MEMBER' WHERE NOT is_pm AND role <> 'MEMBER';
+UPDATE workspace_members SET role = 'PM' WHERE is_pm AND role <> 'PM';
+
+-- 006의 status·completed_at을 archived_at(완료 시각)에 맞춘다.
+UPDATE workspaces
+SET status = CASE WHEN archived_at IS NULL THEN 'ACTIVE' ELSE 'COMPLETED' END,
+    completed_at = archived_at
+WHERE status IS DISTINCT FROM CASE WHEN archived_at IS NULL THEN 'ACTIVE' ELSE 'COMPLETED' END
+   OR completed_at IS DISTINCT FROM archived_at;
+
+-- 2) 기본 채널. 006에서 만든 channels 테이블을 쓴다(없을 때를 대비해 같은 정의로 만든다).
 CREATE TABLE IF NOT EXISTS channels (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
     workspace_id uuid NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,

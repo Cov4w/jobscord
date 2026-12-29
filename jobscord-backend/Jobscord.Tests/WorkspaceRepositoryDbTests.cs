@@ -98,6 +98,27 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
             new { workspaceId })).ToArray();
     }
 
+    // 006의 role이 is_pm과 같은지 (PM인 사람의 id 목록을 돌려준다)
+    private async Task<Guid[]> PmByRole(Guid workspaceId)
+    {
+        await using var conn = await source!.OpenConnectionAsync();
+        Assert.Equal(0, await conn.ExecuteScalarAsync<int>(
+            "SELECT count(*) FROM workspace_members WHERE workspace_id = @workspaceId AND (role = 'PM') <> is_pm", new { workspaceId }));
+        return (await conn.QueryAsync<Guid>("SELECT user_id FROM workspace_members WHERE workspace_id = @workspaceId AND role = 'PM'",
+            new { workspaceId })).ToArray();
+    }
+
+    // 006의 status·completed_at이 archived_at과 같은지
+    private async Task<string> Status(Guid workspaceId)
+    {
+        await using var conn = await source!.OpenConnectionAsync();
+        var (status, synced) = await conn.QuerySingleAsync<(string, bool)>("""
+            SELECT status, completed_at IS NOT DISTINCT FROM archived_at FROM workspaces WHERE id = @workspaceId
+            """, new { workspaceId });
+        Assert.True(synced);
+        return status;
+    }
+
     private static JsonElement Json(IActionResult result) =>
         JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, JsonSerializerOptions.Web);
 
@@ -125,6 +146,8 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
         Assert.Equal(("pm", "active"), (mine.MyRole, mine.Status));
         var member = Assert.Single(await repo.GetMembersAsync(id));
         Assert.True(member.IsPm);
+        Assert.Equal([me], await PmByRole(id));
+        Assert.Equal("ACTIVE", await Status(id));
     }
 
     // FN-003·D-8: PM은 1명. 위임하면 기존 PM은 일반 멤버가 되고, 두 명인 팀도 넘길 수 있다
@@ -143,6 +166,7 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
 
         var members = await repo.GetMembersAsync(ws.Id);
         Assert.Equal(b, Assert.Single(members, m => m.IsPm).Id);
+        Assert.Equal([b], await PmByRole(ws.Id));
         Assert.Equal(("member", "pm"),
             ((await repo.GetMineAsync(a))[0].MyRole, (await repo.GetMineAsync(b))[0].MyRole));
         Assert.Equal("FORBIDDEN", await repo.UpdatePmsAsync(ws.Id, a, [a], default)); // 넘긴 뒤에는 PM이 아니다
@@ -167,6 +191,7 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
         Assert.True(await repo.ArchiveAsync(ws.Id, "캡스톤 디자인", default));
         Assert.False(await repo.ArchiveAsync(ws.Id, "다시", default));
 
+        Assert.Equal("COMPLETED", await Status(ws.Id));
         var done = Assert.Single(await repo.GetMineAsync(b));
         Assert.Equal(("member", "completed", "캡스톤 디자인"), (done.MyRole, done.Status, done.Category));
         Assert.Equal(new WorkspaceAccess(true, true), await repo.AccessAsync(ws.Id, a, default));
@@ -177,6 +202,7 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
         Assert.True(await repo.ReopenAsync(ws.Id, default));
         Assert.False(await repo.ReopenAsync(ws.Id, default));
         Assert.Equal("active", Assert.Single(await repo.GetMineAsync(b)).Status);
+        Assert.Equal("ACTIVE", await Status(ws.Id));
         Assert.True(await repo.IsPmAsync(ws.Id, a, default));
     }
 
@@ -198,6 +224,7 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
         await conn.ExecuteAsync(migration);
 
         Assert.Equal(owner, Assert.Single(await repo.GetMembersAsync(id), m => m.IsPm).Id);
+        Assert.Equal([owner], await PmByRole(id));
         Assert.Equal(["CHAT", "VOICE"], await Channels(id));
     }
 }

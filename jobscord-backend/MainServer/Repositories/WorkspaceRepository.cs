@@ -52,8 +52,8 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
             cancellationToken: ct));
 
         const string insertMemberSql = """
-            INSERT INTO workspace_members (workspace_id, user_id, is_pm)
-            VALUES (@WorkspaceId, @UserId, true);
+            INSERT INTO workspace_members (workspace_id, user_id, is_pm, role)
+            VALUES (@WorkspaceId, @UserId, true, 'PM');
             """;
 
         await conn.ExecuteAsync(new CommandDefinition(
@@ -191,14 +191,15 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
         if (completed == true) return "WORKSPACE_COMPLETED";
         var error = ValidatePms(ids, members.Select(m => m.Id).ToHashSet());
         if (error != null) return error;
-        // PM 1명 유일 인덱스(007)는 행마다 검사하므로 기존 PM을 먼저 내리고 새 PM을 올린다.
+        // PM 1명 유일 인덱스(006 role·007 is_pm)는 행마다 검사하므로 기존 PM을 먼저 내리고 새 PM을 올린다.
+        // is_pm(001)과 role(006)을 함께 바꿔 두 컬럼이 어긋나지 않게 한다.
         var args = new { workspaceId, pm = ids[0] };
         await conn.ExecuteAsync(new CommandDefinition("""
-            UPDATE workspace_members SET is_pm = false
-            WHERE workspace_id = @workspaceId AND is_pm AND user_id <> @pm
+            UPDATE workspace_members SET is_pm = false, role = 'MEMBER'
+            WHERE workspace_id = @workspaceId AND (is_pm OR role = 'PM') AND user_id <> @pm
             """, args, cancellationToken: ct));
         await conn.ExecuteAsync(new CommandDefinition("""
-            UPDATE workspace_members SET is_pm = true WHERE workspace_id = @workspaceId AND user_id = @pm
+            UPDATE workspace_members SET is_pm = true, role = 'PM' WHERE workspace_id = @workspaceId AND user_id = @pm
             """, args, cancellationToken: ct));
         scope.Complete();
         return null;
@@ -279,7 +280,7 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         return await conn.ExecuteAsync(new CommandDefinition("""
-            UPDATE workspaces SET category = @category, archived_at = now()
+            UPDATE workspaces SET category = @category, archived_at = now(), status = 'COMPLETED', completed_at = now()
             WHERE id = @workspaceId AND archived_at IS NULL
             """, new { workspaceId, category }, cancellationToken: ct)) == 1;
     }
@@ -289,7 +290,7 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         return await conn.ExecuteAsync(new CommandDefinition("""
-            UPDATE workspaces SET archived_at = NULL
+            UPDATE workspaces SET archived_at = NULL, status = 'ACTIVE', completed_at = NULL
             WHERE id = @workspaceId AND archived_at IS NOT NULL
             """, new { workspaceId }, cancellationToken: ct)) == 1;
     }
