@@ -67,6 +67,16 @@ public class ContactsControllerTests
         Assert.Equal(0, repo.Invites);
     }
 
+    // 완료한 워크스페이스에는 PM도 초대할 수 없다 (409 WORKSPACE_COMPLETED)
+    [Fact]
+    public async Task NoInviteToCompletedWorkspace()
+    {
+        pm.Allowed = pm.Completed = true;
+        var result = Assert.IsType<ConflictObjectResult>(await controller.Invite(Guid.NewGuid(), new(Guid.NewGuid()), default));
+        Assert.Equal("WORKSPACE_COMPLETED", JsonSerializer.SerializeToElement(result.Value).GetProperty("error").GetString());
+        Assert.Equal(0, repo.Invites);
+    }
+
     [Theory]
     [InlineData(InviteContactResult.Created, StatusCodes.Status201Created)]
     [InlineData(InviteContactResult.NotContact, StatusCodes.Status400BadRequest)]
@@ -91,12 +101,16 @@ public class ContactsControllerTests
     private sealed class Pm : IWorkspaceRepository
     {
         public bool Allowed;
+        public bool Completed;
         public Task<bool> IsPmAsync(Guid workspaceId, Guid userId, CancellationToken ct) => Task.FromResult(Allowed);
-        public Task<IReadOnlyList<WorkspaceDto>> GetMineAsync(Guid userId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<WorkspaceAccess?> AccessAsync(Guid workspaceId, Guid userId, CancellationToken ct) =>
+            Task.FromResult<WorkspaceAccess?>(new(Allowed, Completed));
+        public Task<bool> ReopenAsync(Guid workspaceId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<WorkspaceListItem>> GetMineAsync(Guid userId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<WorkspaceDto> CreateAsync(Guid ownerId, string name, string? repositoryUrl, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<WorkspaceDto?> JoinAsync(Guid workspaceId, Guid userId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<WorkspaceDto?> UpdateRepositoryUrlAsync(Guid workspaceId, string? repositoryUrl, CancellationToken ct = default) => throw new NotSupportedException();
-        public Task<IReadOnlyList<UserDto>> GetMembersAsync(Guid workspaceId, CancellationToken ct = default) => throw new NotSupportedException();
+        public Task<IReadOnlyList<WorkspaceMember>> GetMembersAsync(Guid workspaceId, CancellationToken ct = default) => throw new NotSupportedException();
         public Task<string?> UpdatePmsAsync(Guid workspaceId, Guid actor, Guid[] ids, CancellationToken ct) => throw new NotSupportedException();
         public Task<Invite?> IssueAsync(Guid workspaceId, DateTime? expiresAt, Guid? requestId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> CancelAsync(Guid workspaceId, Guid inviteId, CancellationToken ct) => throw new NotSupportedException();

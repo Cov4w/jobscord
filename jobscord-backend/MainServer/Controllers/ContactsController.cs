@@ -76,7 +76,7 @@ public sealed class ContactsController(IContactRepository contacts, IWorkspaceRe
     [HttpPost("api/workspaces/{workspaceId:guid}/contact-invitations"), Mutation]
     public async Task<IActionResult> Invite(Guid workspaceId, ContactInvitationBody body, CancellationToken ct)
     {
-        if (!await workspaces.IsPmAsync(workspaceId, Me, ct)) return Forbid();
+        if (await this.ActivePmAsync(workspaces, workspaceId, Me, ct) is { } denied) return denied;
         var (result, id) = await contacts.InviteAsync(workspaceId, Me, body.UserId, ct);
         return result switch
         {

@@ -102,7 +102,7 @@ function fail(id, text) {
 // ───────── 서버 요청 ─────────
 
 // 화면에 문구가 있는 서버 오류 코드
-const ERROR_CODES = ["SOLE_PM", "PM_REQUIRED", "PM_MAJORITY_VIOLATION", "DIRECT_JOIN_DISABLED", "KEY_CONFLICT",
+const ERROR_CODES = ["SOLE_PM", "SINGLE_PM_REQUIRED", "WORKSPACE_COMPLETED", "WORKSPACE_NOT_COMPLETED", "DIRECT_JOIN_DISABLED", "KEY_CONFLICT",
   "NOT_CONTACT", "ALREADY_MEMBER", "INVALID_EMAIL", "MESSAGE_TOO_LONG", "INVITATION_NOT_PENDING"];
 
 class ApiError extends Error {
@@ -232,8 +232,10 @@ async function loadUsers() {
 
 async function loadWorkspaces() {
   const [mine, done] = await Promise.all([api("/api/workspaces"), api("/api/me/archives")]);
-  state.workspaces = mine;
-  state.archives = done.map((w) => ({ id: w.workspace_id, name: w.name, category: w.category, done: true }));
+  // 서버 목록에는 완료한 워크스페이스도 status: "completed"로 들어 있다(D-9). 내 역할(my_role)로 재개 버튼을 보인다.
+  const role = new Map(mine.map((w) => [w.id, w.my_role]));
+  state.workspaces = mine.filter((w) => w.status !== "completed");
+  state.archives = done.map((w) => ({ id: w.workspace_id, name: w.name, category: w.category, done: true, pm: role.get(w.workspace_id) === "pm" }));
 }
 
 async function loadSettings() {
@@ -853,7 +855,7 @@ const vWsNew = () => `<div class="obwrap">${outTop()}<main class="ob"><div class
 
 // ───────── 본문 화면 ─────────
 
-const doneNote = () => currentWs()?.done ? `<div style="padding:12px 28px 0"><div class="note">${ic("lock", "s")}<span class="t">${esc(t("view.doneNote"))}</span></div></div>` : "";
+const doneNote = () => currentWs()?.done ? `<div style="padding:12px 28px 0"><div class="note">${ic("lock", "s")}<span class="t">${esc(t("view.doneNote"))}</span>${currentWs().pm ? `<button type="button" class="btn ln sm" data-a="reopen">${esc(t("ws.reopen"))}</button>` : ""}</div></div>` : "";
 const soon = (name) => () => doneNote() + head(t("nav." + name)) + `<div class="body">${empty(t("view.soon", { title: t("nav." + name) }), t("soon." + name))}</div>`;
 
 function vChat() {
@@ -1193,6 +1195,16 @@ const ACTIONS = {
       `<button type="button" class="btn gh" data-a="close">${esc(t("common.close"))}</button>`);
   }),
   ctblocks: (v, b) => busy(b, async () => blocksModal(await api("/api/me/blocks"))),
+  // D-9: PM이 완료한 워크스페이스를 다시 진행 중으로 돌린다.
+  reopen: (v, b) => busy(b, async () => {
+    const id = state.wsId;
+    await api(`/api/workspaces/${id}/reopen`, { method: "POST" });
+    await loadWorkspaces();
+    state.pm.delete(id);
+    state.members.delete(id);
+    enterWs(id);
+    toast(t("ws.reopened"));
+  }),
   ctunblock: (v, b) => busy(b, async () => {
     await api(`/api/me/blocks/${v}`, { method: "DELETE" });
     toast(t("cnt.unblocked"));

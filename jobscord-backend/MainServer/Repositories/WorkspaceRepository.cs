@@ -6,7 +6,8 @@ namespace MainServer.Repositories;
 
 public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspaceRepository
 {
-    public async Task<IReadOnlyList<WorkspaceDto>> GetMineAsync(Guid userId, CancellationToken ct = default)
+    // 완료한 워크스페이스도 포함한다(D-9). 진행 중인 것을 먼저, 각각 만든 순서대로.
+    public async Task<IReadOnlyList<WorkspaceListItem>> GetMineAsync(Guid userId, CancellationToken ct = default)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         const string sql = """
@@ -14,18 +15,21 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
                    w.name AS Name,
                    w.owner_id AS OwnerId,
                    w.created_at AS CreatedAt,
-                   w.repository_url AS RepositoryUrl
+                   w.repository_url AS RepositoryUrl,
+                   CASE WHEN m.is_pm THEN 'pm' ELSE 'member' END AS MyRole,
+                   CASE WHEN w.archived_at IS NULL THEN 'active' ELSE 'completed' END AS Status,
+                   w.category AS Category
             FROM workspaces w
             JOIN workspace_members m ON m.workspace_id = w.id
-            WHERE m.user_id = @UserId AND w.archived_at IS NULL
-            ORDER BY w.created_at;
+            WHERE m.user_id = @UserId
+            ORDER BY w.archived_at IS NOT NULL, w.created_at;
             """;
 
         var cmd = new CommandDefinition(sql, new { UserId = userId }, cancellationToken: ct);
-        return (await conn.QueryAsync<WorkspaceDto>(cmd)).AsList();
+        return (await conn.QueryAsync<WorkspaceListItem>(cmd)).AsList();
     }
 
-    // 워크스페이스 생성 + 만든 사람을 멤버로 등록 (트랜잭션)
+    // 워크스페이스 생성 + 만든 사람을 PM으로 등록 + 기본 채널 생성 (FN-002·FN-004, 한 트랜잭션이라 하나라도 실패하면 모두 취소)
     public async Task<WorkspaceDto> CreateAsync(Guid ownerId, string name, string? repositoryUrl, CancellationToken ct = default)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
@@ -55,6 +59,16 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
         await conn.ExecuteAsync(new CommandDefinition(
             insertMemberSql,
             new { WorkspaceId = ws.Id, UserId = ownerId },
+            tx,
+            cancellationToken: ct));
+
+        // FN-004: 워크스페이스 내부 메뉴 중 DB가 필요한 채팅 채널과 회의(음성) 채널을 만든다.
+        // 나머지 메뉴(일정표·목표·자료실·포트폴리오·설정)는 워크스페이스 ID로 바로 열리는 화면이다.
+        await conn.ExecuteAsync(new CommandDefinition("""
+            INSERT INTO channels (workspace_id, type, name)
+            VALUES (@WorkspaceId, 'CHAT', '팀 대화'), (@WorkspaceId, 'VOICE', '회의');
+            """,
+            new { WorkspaceId = ws.Id },
             tx,
             cancellationToken: ct));
 
@@ -106,22 +120,36 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
         return await conn.QuerySingleOrDefaultAsync<WorkspaceDto>(cmd);
     }
 
-    public async Task<IReadOnlyList<UserDto>> GetMembersAsync(Guid workspaceId, CancellationToken ct = default)
+    // PM을 먼저, 그다음 이름순. 이메일은 읽지 않는다.
+    public async Task<IReadOnlyList<WorkspaceMember>> GetMembersAsync(Guid workspaceId, CancellationToken ct = default)
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         const string sql = """
             SELECT u.id AS Id,
-                   COALESCE(u.email, u.github_username, u.google_id, '') AS Login,
                    u.display_name AS Name,
-                   COALESCE(u.avatar_url, u.github_avatar_url) AS AvatarUrl
+                   COALESCE(u.avatar_url, u.github_avatar_url) AS AvatarUrl,
+                   m.is_pm AS IsPm
             FROM workspace_members m
             JOIN users u ON u.id = m.user_id
             WHERE m.workspace_id = @WorkspaceId AND u.deleted_at IS NULL
-            ORDER BY COALESCE(u.email, u.github_username, u.google_id, '');
+            ORDER BY m.is_pm DESC, u.display_name, u.id;
             """;
 
         var cmd = new CommandDefinition(sql, new { WorkspaceId = workspaceId }, cancellationToken: ct);
-        return (await conn.QueryAsync<UserDto>(cmd)).AsList();
+        return (await conn.QueryAsync<WorkspaceMember>(cmd)).AsList();
+    }
+
+    // 멤버가 아니면 null. 완료한 워크스페이스도 PM 여부를 알려준다(재개·409 WORKSPACE_COMPLETED 판단용).
+    public async Task<WorkspaceAccess?> AccessAsync(Guid workspaceId, Guid userId, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return await conn.QuerySingleOrDefaultAsync<WorkspaceAccess>(new CommandDefinition("""
+            SELECT m.is_pm AS IsPm, w.archived_at IS NOT NULL AS Completed
+            FROM workspaces w
+            JOIN workspace_members m ON m.workspace_id = w.id
+            JOIN users u ON u.id = m.user_id AND u.deleted_at IS NULL
+            WHERE w.id = @workspaceId AND m.user_id = @userId
+            """, new { workspaceId, userId }, cancellationToken: ct));
     }
 
     private const string PmCondition = """
@@ -137,11 +165,11 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
             "SELECT true FROM workspaces w WHERE " + PmCondition, new { workspaceId, userId }, cancellationToken: ct));
     }
 
+    // FN-003: 워크스페이스의 PM은 항상 1명이다. 다른 멤버를 지정하면 위임이 되고 기존 PM은 일반 멤버가 된다.
     public static string? ValidatePms(Guid[] ids, HashSet<Guid> members)
     {
-        if (ids.Length == 0) return "PM_REQUIRED";
-        if (!members.IsSupersetOf(ids)) return "INVALID_MEMBER";
-        return ids.Length * 2 >= members.Count ? "PM_MAJORITY_VIOLATION" : null;
+        if (ids.Length != 1) return "SINGLE_PM_REQUIRED";
+        return members.Contains(ids[0]) ? null : "INVALID_MEMBER";
     }
 
     public async Task<string?> UpdatePmsAsync(Guid workspaceId, Guid actor, Guid[] ids, CancellationToken ct)
@@ -150,20 +178,27 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
             new System.Transactions.TransactionOptions { IsolationLevel = System.Transactions.IsolationLevel.ReadCommitted },
             System.Transactions.TransactionScopeAsyncFlowOption.Enabled);
         await using var conn = await dataSource.OpenConnectionAsync(ct);
-        var args = new { workspaceId, ids };
-        await conn.ExecuteAsync(new CommandDefinition("SELECT id FROM workspaces WHERE id = @workspaceId FOR UPDATE",
-            args, cancellationToken: ct));
+        var completed = await conn.ExecuteScalarAsync<bool?>(new CommandDefinition(
+            "SELECT archived_at IS NOT NULL FROM workspaces WHERE id = @workspaceId FOR UPDATE",
+            new { workspaceId }, cancellationToken: ct));
         var members = (await conn.QueryAsync<(Guid Id, bool IsPm)>(new CommandDefinition("""
             SELECT m.user_id, m.is_pm FROM workspace_members m
-            JOIN users u ON u.id = m.user_id JOIN workspaces w ON w.id = m.workspace_id
-            WHERE m.workspace_id = @workspaceId AND w.archived_at IS NULL AND u.deleted_at IS NULL
+            JOIN users u ON u.id = m.user_id
+            WHERE m.workspace_id = @workspaceId AND u.deleted_at IS NULL
             FOR UPDATE OF m
-            """, args, cancellationToken: ct))).AsList();
-        if (!members.Contains((actor, true))) return "FORBIDDEN";
+            """, new { workspaceId }, cancellationToken: ct))).AsList();
+        if (completed is null || !members.Contains((actor, true))) return "FORBIDDEN";
+        if (completed == true) return "WORKSPACE_COMPLETED";
         var error = ValidatePms(ids, members.Select(m => m.Id).ToHashSet());
         if (error != null) return error;
+        // PM 1명 유일 인덱스(007)는 행마다 검사하므로 기존 PM을 먼저 내리고 새 PM을 올린다.
+        var args = new { workspaceId, pm = ids[0] };
         await conn.ExecuteAsync(new CommandDefinition("""
-            UPDATE workspace_members SET is_pm = user_id = ANY(@ids) WHERE workspace_id = @workspaceId
+            UPDATE workspace_members SET is_pm = false
+            WHERE workspace_id = @workspaceId AND is_pm AND user_id <> @pm
+            """, args, cancellationToken: ct));
+        await conn.ExecuteAsync(new CommandDefinition("""
+            UPDATE workspace_members SET is_pm = true WHERE workspace_id = @workspaceId AND user_id = @pm
             """, args, cancellationToken: ct));
         scope.Complete();
         return null;
@@ -247,6 +282,16 @@ public sealed class WorkspaceRepository(NpgsqlDataSource dataSource) : IWorkspac
             UPDATE workspaces SET category = @category, archived_at = now()
             WHERE id = @workspaceId AND archived_at IS NULL
             """, new { workspaceId, category }, cancellationToken: ct)) == 1;
+    }
+
+    // D-9: PM이 완료한 워크스페이스를 다시 진행 중으로 돌린다. 분류(category)는 다음 완료 때 다시 입력한다.
+    public async Task<bool> ReopenAsync(Guid workspaceId, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        return await conn.ExecuteAsync(new CommandDefinition("""
+            UPDATE workspaces SET archived_at = NULL
+            WHERE id = @workspaceId AND archived_at IS NOT NULL
+            """, new { workspaceId }, cancellationToken: ct)) == 1;
     }
 
     public async Task<IReadOnlyList<ArchivedWorkspace>> ArchivesAsync(Guid userId, string? category, CancellationToken ct)
