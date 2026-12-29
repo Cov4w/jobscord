@@ -115,13 +115,16 @@ class Pc2Client:
             ],
         }
         try:
+            log.info("Calling PC2 P1 model=%s events=%d", self.model, len(events))
             res = self._post_json(f"{self.base_url}/chat/completions", body, headers)
             content = res["choices"][0]["message"]["content"]
             parsed = json.loads(_strip_fences(content))
         except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError, TypeError) as exc:
             log.warning("PC2 P1 call failed (isolated per NFR-13): %s", exc)
             return []
-        return validate_candidates(parsed, events)
+        valid = validate_candidates(parsed, events)
+        log.info("PC2 P1 returned raw=%d valid=%d", len(parsed) if isinstance(parsed, list) else -1, len(valid))
+        return valid
 
     def push_cards(self, workspace_id, cards):
         if not cards or not self.main_server_url or not self.internal_secret.strip():
@@ -132,7 +135,9 @@ class Pc2Client:
                 {"workspace_id": workspace_id, "cards": cards},
                 {"X-Internal-Secret": self.internal_secret},
             )
-            return int(res.get("inserted", 0))
+            inserted = int(res.get("inserted", 0))
+            log.info("Pushed %d/%d cards to MainServer for workspace=%s", inserted, len(cards), workspace_id)
+            return inserted
         except (urllib.error.URLError, TimeoutError, ValueError, TypeError) as exc:
             log.warning("MainServer card push failed: %s", exc)
             return 0

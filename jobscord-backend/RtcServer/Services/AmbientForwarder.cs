@@ -1,4 +1,5 @@
-using System.Net.Http.Json;
+using System.Text;
+using System.Text.Json;
 using RtcServer.Models;
 
 namespace RtcServer.Services;
@@ -22,20 +23,22 @@ public sealed class AmbientForwarder(
 
         try
         {
+            var payload = JsonSerializer.Serialize(new
+            {
+                workspace_id = message.WorkspaceId.ToString(),
+                uttr_id = $"chat-{message.Id}",
+                seq = message.Id,
+                speaker_id = message.SenderId.ToString(),
+                raw_text = message.Content,
+                lang = "ko",
+                is_final = true,
+                timestamp = DateTime.SpecifyKind(message.CreatedAt, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ"),
+                source_type = "chat"
+            });
             using var req = new HttpRequestMessage(HttpMethod.Post, $"{baseUrl.TrimEnd('/')}/internal/events/chat")
             {
-                Content = JsonContent.Create(new
-                {
-                    workspace_id = message.WorkspaceId.ToString(),
-                    uttr_id = $"chat-{message.Id}",
-                    seq = message.Id,
-                    speaker_id = message.SenderId.ToString(),
-                    raw_text = message.Content,
-                    lang = "ko",
-                    is_final = true,
-                    timestamp = DateTime.SpecifyKind(message.CreatedAt, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ"),
-                    source_type = "chat"
-                })
+                // StringContent sets Content-Length explicitly (JsonContent uses chunked encoding).
+                Content = new StringContent(payload, Encoding.UTF8, "application/json")
             };
             req.Headers.Add("X-Internal-Secret", secret);
             using var resp = await http.SendAsync(req);
