@@ -21,7 +21,11 @@ public record InternalCardBatch(Guid workspace_id, IReadOnlyList<InternalCardCan
 
 [ApiController]
 [Route("internal/ai-cards")]
-public sealed class InternalAiCardsController(NpgsqlDataSource source, IConfiguration config) : ControllerBase
+public sealed class InternalAiCardsController(
+    NpgsqlDataSource source,
+    IConfiguration config,
+    IHttpClientFactory httpFactory,
+    ILogger<InternalAiCardsController> logger) : ControllerBase
 {
     private static readonly HashSet<string> AllowedActions =
         ["create_event", "update_event", "todo", "decision", "summary"];
@@ -39,7 +43,7 @@ public sealed class InternalAiCardsController(NpgsqlDataSource source, IConfigur
             return BadRequest();
 
         await using var conn = await source.OpenConnectionAsync(ct);
-        var inserted = 0;
+        var created = new List<(Guid CardId, string ActionType, string? Title)>();
         const string sql = """
             INSERT INTO approval_cards (
                 workspace_id, source_type, source_ids, action_type, status,
@@ -48,6 +52,7 @@ public sealed class InternalAiCardsController(NpgsqlDataSource source, IConfigur
                 @workspaceId, @sourceType, @sourceIds::jsonb, @actionType, 'pending',
                 @assigneeId, @rationale, @evidenceQuotes::jsonb, @formJson::jsonb, @idempotencyKey)
             ON CONFLICT (idempotency_key) DO NOTHING
+            RETURNING id
             """;
 
         foreach (var card in batch.cards)
@@ -60,7 +65,7 @@ public sealed class InternalAiCardsController(NpgsqlDataSource source, IConfigur
                 continue;
 
             var formJson = card.proposal.ValueKind == JsonValueKind.Object ? card.proposal.GetRawText() : "{}";
-            inserted += await conn.ExecuteAsync(new CommandDefinition(sql, new
+            var cardId = await conn.ExecuteScalarAsync<Guid?>(new CommandDefinition(sql, new
             {
                 workspaceId = batch.workspace_id,
                 sourceType = card.source_type,
@@ -72,8 +77,51 @@ public sealed class InternalAiCardsController(NpgsqlDataSource source, IConfigur
                 formJson,
                 idempotencyKey = card.idempotency_key
             }, cancellationToken: ct));
+
+            if (cardId is { } id)
+            {
+                string? title = null;
+                if (card.proposal.ValueKind == JsonValueKind.Object)
+                {
+                    if (card.proposal.TryGetProperty("title", out var t) && t.ValueKind == JsonValueKind.String) title = t.GetString();
+                    else if (card.proposal.TryGetProperty("content", out var c) && c.ValueKind == JsonValueKind.String) title = c.GetString();
+                }
+                created.Add((id, card.action_type, title));
+            }
         }
 
-        return StatusCode(StatusCodes.Status201Created, new { inserted });
+        var rtcInternalUrl = config["RtcServer:InternalUrl"];
+        if (created.Count > 0 && !string.IsNullOrWhiteSpace(rtcInternalUrl))
+        {
+            _ = NotifyRtcAsync(rtcInternalUrl.TrimEnd('/'), expected, batch.workspace_id, created);
+        }
+
+        return StatusCode(StatusCodes.Status201Created, new { inserted = created.Count });
+    }
+
+    private async Task NotifyRtcAsync(string rtcBaseUrl, string secret, Guid workspaceId,
+        List<(Guid CardId, string ActionType, string? Title)> created)
+    {
+        try
+        {
+            var client = httpFactory.CreateClient();
+            client.Timeout = TimeSpan.FromSeconds(3);
+            foreach (var (cardId, actionType, title) in created)
+            {
+                var body = JsonSerializer.Serialize(new { workspace_id = workspaceId, card_id = cardId, action_type = actionType, title });
+                using var req = new HttpRequestMessage(HttpMethod.Post, $"{rtcBaseUrl}/internal/events/ai-cards")
+                {
+                    Content = new StringContent(body, Encoding.UTF8, "application/json")
+                };
+                req.Headers.Add("X-Internal-Secret", secret);
+                using var resp = await client.SendAsync(req);
+                if (!resp.IsSuccessStatusCode)
+                    logger.LogWarning("RtcServer AI card push returned {StatusCode} for card {CardId}", resp.StatusCode, cardId);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "RtcServer AI card push failed for workspace {WorkspaceId}", workspaceId);
+        }
     }
 }

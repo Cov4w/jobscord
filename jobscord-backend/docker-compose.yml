@@ -27,6 +27,7 @@ services:
       - .env
     environment:
       RtcServer__BaseUrl: ${RtcServer__BaseUrl:-http://localhost:5130}
+      RtcServer__InternalUrl: http://rtc_server:8080
       McpServer__BaseUrl: ${McpServer__BaseUrl:-http://mcp_server:8090}
       McpServer__InternalSecret: ${MCP_INTERNAL_SECRET:-dev-mcp-secret-change-me}
       McpServer__ExecutionMode: ${MCP_EXECUTION_MODE:-mock}
