@@ -1,4 +1,5 @@
 using System.Net.Http.Headers;
+using System.Text.Json.Serialization;
 using MainServer.Models;
 
 namespace MainServer.Services;
@@ -34,10 +35,52 @@ public sealed class GitHubApiService(HttpClient http) : IGitHubApiService
         return result;
     }
 
-    private async Task<T?> GetAsync<T>(string url, string accessToken, CancellationToken ct)
+    private record Branch(string Name);
+    private record Signature(string? Name, DateTimeOffset Date);
+    private record CommitInfo(string Message, Signature Author, Signature Committer);
+    private record Commit(string Sha, [property: JsonPropertyName("commit")] CommitInfo CommitData, GitHubUser? Author,
+        [property: JsonPropertyName("html_url")] string Url);
+    private record PullRef(string Ref);
+    private record Pull(int Number, string Title, GitHubUser? User, PullRef Head, PullRef Base, string State,
+        [property: JsonPropertyName("html_url")] string Url,
+        [property: JsonPropertyName("updated_at")] DateTimeOffset UpdatedAt);
+
+    public async Task<IReadOnlyList<string>> GetBranchesAsync(string repository, string? accessToken, CancellationToken ct)
+    {
+        var branches = await GetAsync<Branch[]>($"repos/{repository}/branches?per_page=100", accessToken, ct);
+        return (branches ?? []).Select(b => b.Name).ToArray();
+    }
+
+    public async Task<IReadOnlyList<GitHubActivityItem>> GetCommitsAsync(string repository, string? branch, string? accessToken, CancellationToken ct)
+    {
+        var url = $"repos/{repository}/commits?per_page=30";
+        if (branch != null) url += $"&sha={Uri.EscapeDataString(branch)}";
+        try
+        {
+            var commits = await GetAsync<Commit[]>(url, accessToken, ct);
+            return (commits ?? []).Select(c => new GitHubActivityItem("commit", c.Sha[..7],
+                c.CommitData.Message.Split('\n', 2)[0].TrimEnd(), c.Author?.Login ?? c.CommitData.Author.Name,
+                branch, c.Url, c.CommitData.Committer.Date)).ToArray();
+        }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Conflict)
+        {
+            return []; // 커밋이 없는 새 저장소
+        }
+    }
+
+    public async Task<IReadOnlyList<GitHubActivityItem>> GetPullsAsync(string repository, string? branch, string? accessToken, CancellationToken ct)
+    {
+        var pulls = await GetAsync<Pull[]>($"repos/{repository}/pulls?state=all&sort=updated&direction=desc&per_page=30", accessToken, ct);
+        return (pulls ?? []).Where(p => branch == null || p.Head.Ref == branch || p.Base.Ref == branch)
+            .Select(p => new GitHubActivityItem("pr", $"#{p.Number}", p.Title, p.User?.Login,
+                p.Head.Ref, p.Url, p.UpdatedAt, p.State)).ToArray();
+    }
+
+    private async Task<T?> GetAsync<T>(string url, string? accessToken, CancellationToken ct)
     {
         using var request = new HttpRequestMessage(HttpMethod.Get, url);
-        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+        if (!string.IsNullOrWhiteSpace(accessToken))
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
 
         using var response = await http.SendAsync(request, ct);
         response.EnsureSuccessStatusCode(); // 401(토큰 만료/취소) 등은 HttpRequestException으로 던짐

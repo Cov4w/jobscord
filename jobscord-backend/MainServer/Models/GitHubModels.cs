@@ -67,3 +67,9 @@ public sealed class GitHubReposViewModel
     public GitHubUser User { get; set; } = new();
     public IReadOnlyList<GitHubRepo> Repos { get; set; } = [];
 }
+
+public sealed record GitHubActivityItem(string Type, string Ref, string Title, string? Author,
+    string? Branch, string Url, DateTimeOffset OccurredAt, string? State = null);
+
+public sealed record WorkspaceGitHubActivitiesResponse(string? Repository, string? SelectedBranch,
+    IReadOnlyList<string> Branches, IReadOnlyList<GitHubActivityItem> Items);
