@@ -3,7 +3,7 @@ import os
 import secrets
 import unittest
 from http.client import HTTPConnection
-from threading import Thread
+from threading import Event, Thread
 from unittest.mock import patch
 
 from gate import VoiceBatchBuffer
@@ -226,7 +226,7 @@ class HttpTests(unittest.TestCase):
 
         def fake_opener(req, timeout=0):
             body = json.loads(req.data.decode()) if req.data else None
-            calls.append((req.full_url, body, dict(req.header_items())))
+            calls.append((req.full_url, body, timeout))
             if "/internal/ai-cards/pending" in req.full_url:
                 return FakeResp([])
             if req.full_url.endswith("/chat/completions"):
@@ -257,12 +257,19 @@ class HttpTests(unittest.TestCase):
             model="qwen4",
             main_server_url="http://main_server:8080",
             internal_secret="secret",
-            opener=fake_opener,
+            opener=fake_opener, timeout=47,
         )
         self.request("events/chat", event(1, "내일 회의하자"))
         self.assertTrue(self.app.process_one())
         self.assertEqual(len(calls), 3)
         self.assertIn("/internal/ai-cards/pending", calls[0][0])
+        self.assertIn("source_type=chat", calls[0][0])
+        self.assertEqual([c[2] for c in calls], [3, 47, 5])
+        self.assertNotIn("max_tokens", calls[1][1])
+        prompt = json.loads(calls[1][1]["messages"][1]["content"])
+        self.assertEqual(set(prompt["events"][0]), {"uttr_id", "seq", "speaker_id", "raw_text", "timestamp"})
+        self.assertEqual(prompt["recent_context"], [])
+        self.assertRegex(prompt["current_time_kst"], r"T\d\d:\d\d\+09:00$")
         self.assertTrue(calls[1][0].endswith("/chat/completions"))
         self.assertEqual(calls[2][0], "http://main_server:8080/internal/ai-cards")
         pushed = calls[2][1]["cards"]
@@ -334,6 +341,98 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(pushed[0]["expected_version"], 1)
         self.assertEqual(pushed[0]["proposal"]["start"], "2026-12-30T13:00:00+09:00")
 
+    def test_chat_burst_while_pc2_blocked(self):
+        from io import BytesIO
+        from pc2_client import Pc2Client
+
+        entered, release = Event(), Event()
+        calls = []
+
+        def opener(req, timeout):
+            prompt = json.loads(json.loads(req.data)["messages"][1]["content"])
+            calls.append([e["seq"] for e in prompt["events"]])
+            if len(calls) == 1:
+                entered.set()
+                release.wait(5)
+            return BytesIO(b'{"choices":[{"message":{"content":"[]"}}]}')
+
+        self.app.pc2 = Pc2Client(base_url="http://pc2.local", main_server_url="", opener=opener)
+        self.request("events/chat", event(1, "회의"))
+        worker = Thread(target=self.app.process_one)
+        worker.start()
+        try:
+            self.assertTrue(entered.wait(2))
+            for n in (6, 4, 2, 3, 5):
+                self.request("events/chat", event(n, "회의"))
+            self.assertTrue(worker.is_alive())
+        finally:
+            release.set()
+            worker.join(2)
+        self.assertFalse(worker.is_alive())
+        self.assertTrue(self.app.process_one())
+        self.assertFalse(self.app.process_one())
+        self.assertEqual(calls, [[1], [2, 3, 4, 5, 6]])
+
+    def test_chat_full_batch_retry_and_split(self):
+        # Retry at admission so store finalization cannot hide queue duplicates.
+        for n in range(1, 11):
+            self.app.dispatch([event(n)])
+        self.app.dispatch([event(7)])
+        self.app.dispatch([event(11)])
+        self.app.dispatch([event(8)])
+        self.assertEqual([e["seq"] for e in self.pop()["payload"]["events"]], list(range(1, 11)))
+        self.assertEqual(self.pop()["payload"]["events"], [event(11)])
+        self.assertIsNone(self.pop())
+
+    def test_chat_context_before_voice_limit(self):
+        self.app.store.save_utterance(event(1))
+        for n in range(2, 27):
+            self.app.store.save_utterance(event(n, meeting_id="m"))
+        self.request("events/chat", event(27, "회의"))
+        self.app.store.save_utterance(event(28))
+        self.request("events/chat", event(29, "회의"))
+        self.assertEqual(self.pop()["payload"]["recent_context"], [event(1), event(28)])
+
+    def test_only_sent_context_can_supply_evidence(self):
+        from pc2_client import Pc2Client
+
+        client = Pc2Client(base_url="http://pc2.local")
+        rows = [event(n, "quote") for n in range(1, 15)]
+        items = [dict(source_ids=[uid], evidence_quotes=["quote"], action_type="todo")
+                 for uid in ("1", "2")]
+        response = {"choices": [{"message": {"content": json.dumps(items)}}]}
+        with patch.object(client, "_request_json", return_value=response) as request:
+            cards = client.extract_p1(dict(events=rows[-1:], recent_context=rows))
+        prompt = json.loads(request.call_args.kwargs["body"]["messages"][1]["content"])
+        context = prompt["recent_context"]
+        self.assertEqual([r["uttr_id"] for r in context], [str(n) for n in range(2, 14)])
+        self.assertEqual(set(context[0]), {"uttr_id", "speaker_id", "raw_text"})
+        self.assertEqual([card["source_ids"] for card in cards], [["2"]])
+
+    def test_chat_merge_at_capacity(self):
+        self.app.dispatch([event(1)])
+        for i in range(55):
+            self.app.queue.enqueue("P1", i)
+        self.app.dispatch([event(2)])
+        self.app.dispatch([event(2)])
+        self.assertEqual(self.pop()["payload"]["events"], [event(1), event(2)])
+
+    def test_merge_partial_patches_in_sequence(self):
+        from pc2_client import validate_candidates
+
+        events = [event(1, "내일 회의"), event(2, "13시")]
+        base = dict(action_type="create_event", merge_card_id="c1", expected_version=99)
+        date = dict(base, source_ids=["1"], evidence_quotes=["내일"], proposal={"date": "2026-12-30"})
+        hour = dict(base, source_ids=["2"], evidence_quotes=["13시"], proposal={"time": "13:00"})
+        pending = [{"card_id": "c1", "version": 4}]
+        cards = validate_candidates([hour, date, date], events, open_pending=pending)
+        self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0]["expected_version"], 4)
+        self.assertEqual(cards[0]["proposal"], {"date": "2026-12-30", "time": "13:00"})
+        self.assertEqual(cards[0]["source_ids"], ["1", "2"])
+        self.assertEqual(cards[0]["evidence_quotes"], ["내일", "13시"])
+        self.assertEqual(cards, validate_candidates([date, hour], events, open_pending=pending))
+
     def test_pc2_failure_is_isolated(self):
         from pc2_client import Pc2Client, validate_candidates
 
@@ -370,7 +469,7 @@ class HttpTests(unittest.TestCase):
 
         self.app.pc2 = FlakyPc2()
         self.request("events/chat", event(2, "내일 회의하자"))
-        self.request("events/chat", event(3, "모레 회의하자"))
+        self.request("events/chat", event(3, "모레 회의하자", ws="w2"))
         self.assertTrue(self.app.process_one())
         self.assertTrue(self.app.process_one())
         self.assertEqual(seen, [2, 3])

@@ -20,7 +20,7 @@ class MemoryStore(ABC):
         """Return True only on first finalization."""
 
     @abstractmethod
-    def get_l1(self, workspace_id: str, meeting_id: str | None = None, limit: int = 25) -> list[dict]: ...
+    def get_l1(self, workspace_id: str, meeting_id: str | None = None, limit: int = 25, chat_only: bool = False) -> list[dict]: ...
 
     @abstractmethod
     def save_l2_summary(self, workspace_id: str, meeting_id: str, start_seq: int,
@@ -74,8 +74,11 @@ class InMemoryStore(MemoryStore):
         return [r.copy() for r in self.rows.get(ws, {}).values()
                 if r["is_final"] and (meeting is None or r.get("meeting_id") == meeting)]
 
-    def get_l1(self, workspace_id, meeting_id=None, limit=25):
-        return sorted(self._final(workspace_id, meeting_id), key=itemgetter("seq"))[-limit:] if limit > 0 else []
+    def get_l1(self, workspace_id, meeting_id=None, limit=25, chat_only=False):
+        rows = self._final(workspace_id, meeting_id)
+        if chat_only and meeting_id is None:
+            rows = [r for r in rows if not r.get("meeting_id")]
+        return sorted(rows, key=itemgetter("seq"))[-limit:] if limit > 0 else []
 
     def save_l2_summary(self, workspace_id, meeting_id, start_seq, end_seq, summary):
         if not 1 <= start_seq <= end_seq:
