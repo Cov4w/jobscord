@@ -30,9 +30,12 @@ public class UsersControllerTests
         };
 
         var result = Assert.IsType<OkObjectResult>(await controller.GetAll(default));
-        var list = Assert.IsAssignableFrom<IReadOnlyList<UserDto>>(result.Value);
+        var list = Assert.IsAssignableFrom<IReadOnlyList<PublicUserDto>>(result.Value);
         Assert.Equal(currentUserId, repo.RequestedUserId);
         Assert.Single(list);
+        var json = System.Text.Json.JsonSerializer.SerializeToElement(list[0], System.Text.Json.JsonSerializerOptions.Web);
+        Assert.False(json.TryGetProperty("login", out _));
+        Assert.Equal("Member", json.GetProperty("name").GetString());
     }
 
     private sealed class StubUserRepository : IUserRepository
