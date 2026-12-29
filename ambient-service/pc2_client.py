@@ -72,7 +72,7 @@ def validate_candidates(raw_items, events, recent_context=None, open_pending=Non
         if not isinstance(item, dict):
             continue
         action = item.get("action_type")
-        if action not in ALLOWED_ACTIONS:
+        if not isinstance(action, str) or action not in ALLOWED_ACTIONS:
             continue
         sids = item.get("source_ids")
         quotes = item.get("evidence_quotes")

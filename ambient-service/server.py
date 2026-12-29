@@ -51,7 +51,12 @@ class AmbientServer(HTTPServer):
         job = self.queue.dequeue()
         if job is None:
             return False
-        self.pc2.handle(job)
+        try:
+            self.pc2.handle(job)
+        except Exception:
+            logging.getLogger("ambient.server").exception(
+                "Ambient worker job failed priority=%s", job.get("priority")
+            )
         return True
 
     def start_worker(self):
