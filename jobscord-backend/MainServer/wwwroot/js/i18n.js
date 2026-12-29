@@ -50,4 +50,4 @@ const PuzzleI18n = (() => {
     date: fmt("date", { year: "numeric", month: "short", day: "numeric" }),
   };
 })();
-const t = PuzzleI18n.t;
+window.t = PuzzleI18n.t;
