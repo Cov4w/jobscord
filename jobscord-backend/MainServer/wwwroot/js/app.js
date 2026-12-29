@@ -35,6 +35,7 @@ const state = {
   joinReq: null,          // { id, kind: "join" | "link" }
   newLink: "",
   cards: new Map(),       // wsId -> { client, count } | null(카드 API 없음)
+  ai: new Map(),          // wsId -> { provider, model, configured } (PM만 받을 수 있음)
 };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -240,12 +241,14 @@ const isPm = () => state.pm.get(state.wsId) === true && !currentWs()?.done;
 const others = () => [...state.users.values()].filter((u) => u.id !== state.me?.id);
 
 // 내가 PM인지 알려 주는 API가 따로 없어서 PM만 읽을 수 있는 AI 설정으로 확인한다.
+// 받은 AI 설정은 설정 화면의 AI 제공자 항목에 그대로 쓴다(FN-042).
 async function checkPm(wsId) {
   try {
-    await api(`/api/workspaces/${wsId}/ai-config`);
+    state.ai.set(wsId, await api(`/api/workspaces/${wsId}/ai-config`));
     state.pm.set(wsId, true);
   } catch (err) {
     if (err.status !== 403) throw err;
+    state.ai.delete(wsId);
     state.pm.set(wsId, false);
   }
   return state.pm.get(wsId);
@@ -745,6 +748,29 @@ async function loadRepos() {
   if (state.view === "library" && state.lib === "repos") $("#lib").innerHTML = reposHtml();
 }
 
+// 워크스페이스 AI 제공자 (FN-042, SET-01). PM만 정한다. 개발 중에는 로컬 AI만 쓰고 외부 AI로 자동으로 바꾸지 않는다.
+// 외부 제공자는 배포 전에 API 키로 시험한 뒤 연다(SET-07 보류). 지금 서버도 local_pc2/qwen4만 받는다.
+const AI_PROVIDERS = ["local_pc2", "chatgpt", "claude", "gemini", "school"];
+const aiName = (p) => AI_PROVIDERS.includes(p) ? t("aiProvider." + p) : p;
+
+function aiRowHtml(ws) {
+  const row = (desc, side = "") => `<div class="acc"><span class="t2"><b>${esc(t("set.aiProvider"))}</b><span>${esc(desc)}</span></span>${side}</div>`;
+  if (!ws.done && !state.pm.has(ws.id)) return row(t("common.loading"));
+  const cfg = state.ai.get(ws.id);
+  if (!isPm() || !cfg) return row(t("set.aiPmOnly"));
+  return row(`${aiName(cfg.provider)} · ${cfg.model}`,
+    `<span class="pill ${cfg.configured ? "ok" : ""}">${esc(t(cfg.configured ? "set.aiSaved" : "set.aiDefault"))}</span><button class="btn ln sm" data-a="aiedit" aria-label="${esc(t("set.aiChangeLabel"))}">${esc(t("set.aiChange"))}</button>`);
+}
+
+function aiModal() {
+  const opts = AI_PROVIDERS.map((p) => {
+    const on = p === "local_pc2";
+    return `<label class="ck${on ? "" : " off"}"><input type="radio" name="aip" value="${p}" ${on ? "checked" : "disabled"}><span>${esc(aiName(p))}${on ? " · qwen4" : ` <span class="pill">${esc(t("aiModal.later"))}</span>`}</span></label>`;
+  }).join("");
+  openModal(t("set.aiProvider"), `<p class="sub">${esc(t("aiModal.desc"))}</p><fieldset class="pick"><legend class="sr">${esc(t("set.aiProvider"))}</legend>${opts}</fieldset>`,
+    cancelBtn() + `<button class="btn">${esc(t("common.save"))}</button>`, "ai");
+}
+
 function vSettings() {
   const ws = currentWs(), gh = githubState(), lang = state.settings?.language;
   return doneNote() + head(t("nav.settings")) + `<div class="body"><div class="setg">
@@ -755,7 +781,7 @@ function vSettings() {
       <div class="acc"><span class="t2"><b>${esc(t("set.google"))}</b><span>${esc(t(googleOn() ? "common.connected" : "set.googleSoon"))}</span></span>${googleOn() ? `<span class="pill ok">${esc(t("common.connected"))}</span>` : `<span class="pill">${esc(t("common.soon"))}</span>`}</div>
       <div class="acc"><span class="t2"><b>GitHub</b><span>${esc(gh === "none" ? t("set.githubNone") : gh === "again" ? t("set.githubAgain") : t("set.githubOn", { name: state.github.username || "" }))}</span></span>${gh === "ok" ? `<button class="btn ln sm" data-a="unlink" aria-label="${esc(t("set.unlinkLabel"))}">${esc(t("set.unlink"))}</button>` : `<a class="btn sm" href="/Account/Link/GitHub">${esc(t(gh === "again" ? "set.relink" : "set.link"))}</a>`}</div></section>
     <section class="panel"><h2>${esc(t("set.lang"))}</h2><p class="sub">${esc(t("set.langDesc"))}</p>${lang ? `<div class="seg" role="group" aria-label="${esc(t("set.lang"))}">${[["ko", "한국어"], ["en", "English"]].map(([k, label]) => `<button data-a="lang" data-v="${k}" lang="${k}" aria-pressed="${lang === k}">${label}</button>`).join("")}</div>` : `<p class="sub m0">${esc(t("set.loadFail"))} <button class="btn tx" data-a="settings">${esc(t("common.retry"))}</button></p>`}</section>
-    ${ws ? `<section class="panel"><h2>${esc(t("set.workspace"))}</h2><div class="acc"><span class="t2"><b>${esc(t("set.aiModel"))}</b><span>${esc(t("set.aiLocal"))}</span></span></div><div class="acc"><span class="t2"><b>${esc(t("set.manage"))}</b><span>${esc(ws.name)}</span></span><a class="btn ln sm" href="#manage">${esc(t("set.manageOpen"))}</a></div></section>` : ""}
+    ${ws ? `<section class="panel"><h2>${esc(t("set.workspace"))}</h2>${aiRowHtml(ws)}<div class="acc"><span class="t2"><b>${esc(t("set.manage"))}</b><span>${esc(ws.name)}</span></span><a class="btn ln sm" href="#manage">${esc(t("set.manageOpen"))}</a></div></section>` : ""}
   </div></div>`;
 }
 
@@ -998,12 +1024,14 @@ const ACTIONS = {
   "pmgive-ok": (v, b) => busy(b, async () => {
     await api(`/api/workspaces/${state.wsId}/pms`, { method: "PUT", body: { user_ids: [v] } });
     state.pm.set(state.wsId, false);
+    state.ai.delete(state.wsId);
     renderTop();
     renderView();
     closeModal();
     toast(t("pm.done", { name: nameOf(state.users.get(v)) }));
   }),
   finish: () => openModal(t("finish.title"), `<p class="sub">${esc(t("finish.desc"))} <b>${esc(t("finish.warn"))}</b></p>${field("fc", t("finish.category"), `<input class="inp" id="fc" maxlength="50" placeholder="${esc(t("finish.categoryPlaceholder"))}" autocomplete="off">`)}`, cancelBtn() + `<button class="btn rd">${esc(t("manage.finish"))}</button>`, "finish"),
+  aiedit: () => aiModal(),
   unlink: () => openModal(t("unlink.title"), `<p class="sub">${esc(t("unlink.desc"))}</p>`, cancelBtn() + `<button class="btn rd" data-a="unlink-ok">${esc(t("set.unlink"))}</button>`),
   "unlink-ok": (v, b) => busy(b, async () => {
     await api("/api/me/github", { method: "DELETE" });
@@ -1085,6 +1113,15 @@ const FORMS = {
     const res = await api(`/api/workspaces/${wsId}/invites`, { method: "POST", body: { expires_at: expires } });
     state.invites.set(wsId, { id: res.invite_id, expires: res.expires_at });
     inviteModal();
+  }),
+  // 개발 중에는 서버가 로컬 AI만 받는다. 다른 제공자는 선택할 수 없게 막아 두었다.
+  ai: (f, btn) => busy(btn, async () => {
+    const wsId = state.wsId;
+    const cfg = await api(`/api/workspaces/${wsId}/ai-config`, { method: "PATCH", body: { provider: "local_pc2", model: "qwen4" } });
+    state.ai.set(wsId, cfg);
+    closeModal();
+    renderView();
+    toast(t("aiModal.saved"));
   }),
   finish(f, btn) {
     const category = $("#fc").value.trim();
