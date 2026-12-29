@@ -33,7 +33,7 @@ public sealed class AmbientForwarder(
                     raw_text = message.Content,
                     lang = "ko",
                     is_final = true,
-                    timestamp = DateTime.SpecifyKind(message.CreatedAt, DateTimeKind.Utc).ToString("O"),
+                    timestamp = DateTime.SpecifyKind(message.CreatedAt, DateTimeKind.Utc).ToString("yyyy-MM-ddTHH:mm:ss.ffffffZ"),
                     source_type = "chat"
                 })
             };

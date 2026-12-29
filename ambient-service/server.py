@@ -1,5 +1,6 @@
 import hmac
 import json
+import logging
 import os
 import re
 import threading
@@ -216,6 +217,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s: %(message)s")
     srv = AmbientServer(("", 8091))
     srv.start_worker()
     srv.serve_forever()
