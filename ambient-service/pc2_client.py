@@ -5,21 +5,36 @@ import os
 import re
 import urllib.error
 import urllib.request
+from datetime import datetime, timedelta, timezone
 
 log = logging.getLogger("ambient.pc2")
 
+KST = timezone(timedelta(hours=9))
 ALLOWED_ACTIONS = frozenset({"create_event", "update_event", "todo", "decision", "summary"})
+ISO_DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?(Z|[+-]\d{2}:\d{2})?)?$")
 
 P1_SYSTEM_PROMPT = (
     "You are Puzzle's stateless ambient extraction assistant. "
-    "Use only the provided events and recent_context. "
+    "Use only the provided events, recent_context, and current_time_kst. "
     "Output ONLY a JSON array of candidate objects. If there is no actionable item, output []. "
     "Each object MUST have: source_ids (array of uttr_id strings), action_type "
     "(one of: create_event, update_event, todo, decision, summary), assignee_id "
     "(speaker_id or 'UNASSIGNED'), proposal (object with only values stated in text, e.g. title, start, end, due, content), "
     "rationale (short Korean reason), evidence_quotes (array of exact substrings from raw_text, same length as source_ids). "
+    "For proposal.start, proposal.end, and proposal.due: ALWAYS convert relative expressions using current_time_kst into strict ISO-8601 "
+    "(e.g. '2026-12-30T15:00:00+09:00' or '2026-12-30'). NEVER output relative text like '내일 13:00' or '13:00'. "
     "Never invent values not in the text. One object per actionable item."
 )
+
+
+def _is_valid_iso_date(value):
+    if not isinstance(value, str) or not ISO_DATE_RE.fullmatch(value.strip()):
+        return False
+    try:
+        datetime.fromisoformat(value.strip().replace("Z", "+00:00"))
+        return True
+    except ValueError:
+        return False
 
 
 def _strip_fences(text):
@@ -50,8 +65,10 @@ def validate_candidates(raw_items, events):
                    for s, q in zip(sids, quotes)):
             continue
         proposal = item.get("proposal")
-        if not isinstance(proposal, dict):
-            proposal = {}
+        proposal = dict(proposal) if isinstance(proposal, dict) else {}
+        for date_key in ("start", "end", "due"):
+            if date_key in proposal and not _is_valid_iso_date(proposal[date_key]):
+                proposal.pop(date_key, None)
         assignee = item.get("assignee_id")
         if not isinstance(assignee, str) or not assignee.strip():
             assignee = "UNASSIGNED"
@@ -106,12 +123,17 @@ class Pc2Client:
         if not events:
             return []
         headers = {"Authorization": f"Bearer {self.api_key}"} if self.api_key else {}
+        prompt_payload = {
+            **payload,
+            "timezone": "Asia/Seoul",
+            "current_time_kst": datetime.now(KST).isoformat(timespec="seconds"),
+        }
         body = {
             "model": self.model,
             "temperature": 0.1,
             "messages": [
                 {"role": "system", "content": P1_SYSTEM_PROMPT},
-                {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+                {"role": "user", "content": json.dumps(prompt_payload, ensure_ascii=False)},
             ],
         }
         try:
