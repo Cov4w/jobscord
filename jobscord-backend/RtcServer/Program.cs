@@ -8,6 +8,7 @@ using Microsoft.IdentityModel.Tokens;
 using RtcServer.Hubs;
 using RtcServer.Options;
 using RtcServer.Repositories;
+using RtcServer.Services;
 
 DotNetEnv.Env.TraversePath().Load();
 
@@ -73,6 +74,10 @@ builder.Services.AddAuthorization();
 builder.Services.AddControllers();
 builder.Services.AddSignalR();
 builder.Services.AddSingleton<IMessageRepository, MessageRepository>();
+builder.Services.AddHttpClient<IAmbientForwarder, AmbientForwarder>(client =>
+{
+    client.Timeout = TimeSpan.FromSeconds(5);
+});
 
 var app = builder.Build();
 

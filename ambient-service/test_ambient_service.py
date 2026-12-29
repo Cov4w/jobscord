@@ -207,3 +207,77 @@ class HttpTests(unittest.TestCase):
         self.assertEqual(job["priority"], "P2")
         self.assertEqual([r["seq"] for r in job["payload"]["transcript_chunks"][0]], [1, 2, 3, 4, 5])
         self.assertIsNone(self.pop())
+
+    def test_pc2_p1_extract_validates_quotes_and_pushes(self):
+        import io
+        from pc2_client import Pc2Client
+
+        calls = []
+
+        class FakeResp:
+            def __init__(self, payload):
+                self.payload = json.dumps(payload).encode()
+            def read(self):
+                return self.payload
+            def __enter__(self):
+                return self
+            def __exit__(self, *args):
+                pass
+
+        def fake_opener(req, timeout=0):
+            calls.append((req.full_url, json.loads(req.data.decode()), dict(req.header_items())))
+            if req.full_url.endswith("/chat/completions"):
+                return FakeResp({
+                    "choices": [{"message": {"content": json.dumps([
+                        {
+                            "source_ids": ["1"],
+                            "action_type": "create_event",
+                            "assignee_id": "UNASSIGNED",
+                            "proposal": {"title": "팀 회의"},
+                            "rationale": "회의 일정 제안",
+                            "evidence_quotes": ["내일 회의하자"],
+                        },
+                        {
+                            "source_ids": ["1"],
+                            "action_type": "todo",
+                            "assignee_id": "s",
+                            "proposal": {"title": "환각 할 일"},
+                            "rationale": "근거 없음",
+                            "evidence_quotes": ["원문에 없는 문장"],
+                        },
+                    ])}}]
+                })
+            return FakeResp({"inserted": 1})
+
+        self.app.pc2 = Pc2Client(
+            base_url="http://pc2.local:8000/v1",
+            model="qwen4",
+            main_server_url="http://main_server:8080",
+            internal_secret="secret",
+            opener=fake_opener,
+        )
+        self.request("events/chat", event(1, "내일 회의하자"))
+        self.assertTrue(self.app.process_one())
+        self.assertEqual(len(calls), 2)
+        self.assertTrue(calls[0][0].endswith("/chat/completions"))
+        self.assertEqual(calls[1][0], "http://main_server:8080/internal/ai-cards")
+        pushed = calls[1][1]["cards"]
+        self.assertEqual(len(pushed), 1)
+        self.assertEqual(pushed[0]["action_type"], "create_event")
+        self.assertEqual(pushed[0]["proposal"], {"title": "팀 회의"})
+
+    def test_pc2_failure_is_isolated(self):
+        from pc2_client import Pc2Client
+
+        def failing_opener(req, timeout=0):
+            raise TimeoutError("pc2 down")
+
+        self.app.pc2 = Pc2Client(
+            base_url="http://pc2.local:8000/v1",
+            main_server_url="http://main_server:8080",
+            internal_secret="secret",
+            opener=failing_opener,
+        )
+        self.request("events/chat", event(1, "내일 회의하자"))
+        self.assertTrue(self.app.process_one())
+        self.assertEqual(len(self.app.store.get_l1("w")), 1)
