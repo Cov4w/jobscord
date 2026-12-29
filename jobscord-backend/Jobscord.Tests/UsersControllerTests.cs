@@ -59,5 +59,7 @@ public class UsersControllerTests
         public Task<bool> DeleteAccountAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<UserSettings?> SettingsAsync(Guid userId, SettingsPatch? patch, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> RevokeVaultAsync(Guid userId, string provider, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> SaveGoogleVaultTokenAsync(Guid userId, string refreshToken, CancellationToken ct) => throw new NotSupportedException();
+        public Task<string?> GetGoogleVaultTokenAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
     }
 }

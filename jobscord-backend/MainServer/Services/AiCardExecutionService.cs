@@ -8,7 +8,7 @@ using Microsoft.Extensions.Options;
 namespace MainServer.Services;
 
 public sealed class AiCardExecutionService(IAiCardRepository cards, IMcpClientService mcp,
-    IUserRepository users, IOptions<McpServerOptions> options) : IAiCardExecutionService
+    IUserRepository users, IOptions<McpServerOptions> options, IGoogleVaultService? googleVault = null) : IAiCardExecutionService
 {
     private static string? Tool(ApprovalCard card)
     {
@@ -52,8 +52,10 @@ public sealed class AiCardExecutionService(IAiCardRepository cards, IMcpClientSe
             ToolName = tool, OAuthScopeRef = userId.ToString(),
             Arguments = card.proposal.Deserialize<Dictionary<string, object?>>()!
         };
-        var token = tool == "issues.create" && options.Value.ExecutionMode == "live"
-            ? await users.GetGitHubAccessTokenAsync(userId, ct) : null;
+        // 실행 계정(승인한 사람)의 토큰만 넘긴다. 캘린더·문서는 WBS 4.3 Google 금고에서 받는다.
+        var token = options.Value.ExecutionMode != "live" ? null
+            : tool == "issues.create" ? await users.GetGitHubAccessTokenAsync(userId, ct)
+            : googleVault is null ? null : await googleVault.GetAccessTokenAsync(userId, ct);
         McpExecuteResponse response;
         try
         {

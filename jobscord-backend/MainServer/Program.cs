@@ -169,9 +169,13 @@ builder.Services
             identity.AddClaim(new Claim(ClaimsPrincipalExtensions.UserIdClaim, userId.ToString()));
             identity.AddClaim(new Claim("auth_provider", "google"));
         };
-    });
+    })
+    // WBS 4.3 · Google 캘린더·문서 실행 권한 연결(금고). 설정은 GoogleVaultService.AddGoogleVault 참고
+    .AddGoogleVault(googleOptions);
 
 builder.Services.AddAuthorization();
+builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<IGoogleVaultService, GoogleVaultService>(client => client.Timeout = TimeSpan.FromSeconds(15));
 
 builder.Services.Configure<McpServerOptions>(builder.Configuration.GetSection(McpServerOptions.SectionName));
 builder.Services.AddHttpClient<IMcpClientService, McpClientService>()

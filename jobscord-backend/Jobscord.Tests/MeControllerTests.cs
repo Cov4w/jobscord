@@ -15,6 +15,7 @@ namespace Jobscord.Tests;
 public class MeControllerTests
 {
     private readonly Users users = new();
+    private readonly FakeVault vault;
     private readonly MeController controller;
 
     internal static ControllerContext Context(Guid id) => new()
@@ -27,7 +28,8 @@ public class MeControllerTests
 
     public MeControllerTests()
     {
-        controller = new(users, null!, null!) { ControllerContext = Context(Guid.NewGuid()) };
+        vault = new(users);
+        controller = new(users, null!, null!, vault) { ControllerContext = Context(Guid.NewGuid()) };
     }
 
     [Theory]
@@ -98,6 +100,36 @@ public class MeControllerTests
         users.Allowed = allowed;
         var result = await controller.Revoke(provider, default);
         Assert.Equal(valid ? typeof(NoContentResult) : typeof(BadRequestResult), result.GetType());
+        // Google은 Google 쪽 권한 취소까지 하는 금고 서비스로만 끊는다.
+        Assert.Equal(provider == "google" ? 1 : 0, vault.Disconnects);
+    }
+
+    [Fact]
+    public void ConnectGoogleChallengesVaultSchemeWithUserInState()
+    {
+        var result = Assert.IsType<ChallengeResult>(controller.Connect("google"));
+        Assert.Equal([MainServer.Services.GoogleVaultService.Scheme], result.AuthenticationSchemes);
+        Assert.Equal(controller.User.GetRequiredUserId().ToString(), result.Properties!.Items["link_user_id"]);
+        Assert.Equal("/?linked=google#settings", result.Properties.RedirectUri);
+    }
+
+    [Fact]
+    public void ConnectGitHubUsesExistingLinkFlow() =>
+        Assert.Equal("/Account/Link/GitHub", Assert.IsType<RedirectResult>(controller.Connect("github")).Url);
+
+    [Fact]
+    public void ConnectUnknownProvider() => Assert.IsType<BadRequestResult>(controller.Connect("slack"));
+
+    private sealed class FakeVault(Users users) : MainServer.Services.IGoogleVaultService
+    {
+        public int Disconnects;
+        public Task<bool> SaveAsync(Guid userId, string refreshToken, string? accessToken, TimeSpan? expiresIn, CancellationToken ct) => throw new NotSupportedException();
+        public Task<string?> GetAccessTokenAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> DisconnectAsync(Guid userId, CancellationToken ct)
+        {
+            Disconnects++;
+            return Task.FromResult(users.Allowed);
+        }
     }
 
     private sealed class Users : IUserRepository
@@ -105,6 +137,8 @@ public class MeControllerTests
         public bool Allowed;
         public Task<bool> DeleteAccountAsync(Guid userId, CancellationToken ct) => Task.FromResult(Allowed);
         public Task<bool> RevokeVaultAsync(Guid userId, string provider, CancellationToken ct) => Task.FromResult(Allowed);
+        public Task<bool> SaveGoogleVaultTokenAsync(Guid userId, string refreshToken, CancellationToken ct) => throw new NotSupportedException();
+        public Task<string?> GetGoogleVaultTokenAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> UnlinkGitHubAsync(Guid userId, CancellationToken ct) => Task.FromResult(Allowed);
         public Task<UserSettings?> SettingsAsync(Guid userId, SettingsPatch? patch, CancellationToken ct) =>
             Task.FromResult<UserSettings?>(new(patch!.Language ?? "ko", patch.Llm ?? "qwen4", []));

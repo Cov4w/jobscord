@@ -277,16 +277,33 @@ public sealed class UserRepository(NpgsqlDataSource dataSource, ITokenCipher cip
     {
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         // Vault revocation leaves login identities intact.
+        // Google 금고(캘린더·문서)는 로그인 계정과 별개라서 누구나 끊을 수 있다.
         var sql = provider switch
         {
             "github" => "UPDATE users SET github_access_token = NULL, updated_at = now() WHERE id = @userId AND deleted_at IS NULL",
-            "google" => """
-                UPDATE users SET google_vault_token = NULL, updated_at = now()
-                WHERE id = @userId AND deleted_at IS NULL AND (google_id IS NULL OR github_id IS NOT NULL)
-                """,
+            "google" => "UPDATE users SET google_vault_token = NULL, updated_at = now() WHERE id = @userId AND deleted_at IS NULL",
             _ => throw new ArgumentOutOfRangeException(nameof(provider))
         };
         return await conn.ExecuteAsync(new CommandDefinition(sql, new { userId }, cancellationToken: ct)) == 1;
+    }
+
+    public async Task<bool> SaveGoogleVaultTokenAsync(Guid userId, string refreshToken, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        const string sql = """
+            UPDATE users SET google_vault_token = @Token, updated_at = now()
+            WHERE id = @UserId AND deleted_at IS NULL;
+            """;
+        return await conn.ExecuteAsync(new CommandDefinition(sql,
+            new { UserId = userId, Token = cipher.Encrypt(refreshToken) }, cancellationToken: ct)) == 1;
+    }
+
+    public async Task<string?> GetGoogleVaultTokenAsync(Guid userId, CancellationToken ct)
+    {
+        await using var conn = await dataSource.OpenConnectionAsync(ct);
+        const string sql = "SELECT google_vault_token FROM users WHERE id = @UserId AND deleted_at IS NULL;";
+        var token = await conn.ExecuteScalarAsync<string?>(new CommandDefinition(sql, new { UserId = userId }, cancellationToken: ct));
+        return token is null ? null : cipher.Decrypt(token);
     }
 
     public async Task<bool> DeleteAccountAsync(Guid userId, CancellationToken ct)

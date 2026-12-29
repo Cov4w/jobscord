@@ -105,6 +105,37 @@ public class AiCardExecutionServiceTests
         Assert.Null(mcp.Token);
     }
 
+    [Fact]
+    public async Task LiveCalendarUsesActingUsersGoogleToken()
+    {
+        var google = new Google(user);
+        var service = new AiCardExecutionService(repo, mcp, new Users(),
+            Options.Create(new McpServerOptions { ExecutionMode = "live" }), google);
+        await service.ExecuteAsync(repo.Card, user, default);
+        Assert.Equal("calendar.create", mcp.Request?.ToolName);
+        Assert.Equal("google-token", mcp.Token);
+    }
+
+    [Fact]
+    public async Task MockModeDoesNotReadGoogleToken()
+    {
+        var service = new AiCardExecutionService(repo, mcp, new Users(), Options.Create(new McpServerOptions()), new Google(null));
+        await service.ExecuteAsync(repo.Card, user, default);
+        Assert.Null(mcp.Token);
+    }
+
+    private sealed class Google(Guid? expectedUser) : IGoogleVaultService
+    {
+        public Task<string?> GetAccessTokenAsync(Guid userId, CancellationToken ct)
+        {
+            Assert.NotNull(expectedUser); // mock 모드에서는 부르지 않아야 한다
+            Assert.Equal(expectedUser, userId);
+            return Task.FromResult<string?>("google-token");
+        }
+        public Task<bool> SaveAsync(Guid userId, string refreshToken, string? accessToken, TimeSpan? expiresIn, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> DisconnectAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+    }
+
     internal sealed class Mcp : IMcpClientService
     {
         public int Calls;
@@ -139,5 +170,7 @@ public class AiCardExecutionServiceTests
         public Task<bool> DeleteAccountAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<UserSettings?> SettingsAsync(Guid userId, SettingsPatch? patch, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> RevokeVaultAsync(Guid userId, string provider, CancellationToken ct) => throw new NotSupportedException();
+        public Task<bool> SaveGoogleVaultTokenAsync(Guid userId, string refreshToken, CancellationToken ct) => throw new NotSupportedException();
+        public Task<string?> GetGoogleVaultTokenAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
     }
 }
