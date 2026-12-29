@@ -4,13 +4,15 @@ using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.SignalR;
 using RtcServer.Constants;
 using RtcServer.Repositories;
+using RtcServer.Services;
 
 namespace RtcServer.Hubs;
 
 [Authorize]
 public sealed class ChatHub(
     IMessageRepository messages,
-    IWorkspaceMembershipRepository membership) : Hub
+    IWorkspaceMembershipRepository membership,
+    IAmbientForwarder ambient) : Hub
 {
     private Guid CurrentUserId => Context.User.GetRequiredUserId();
 
@@ -42,6 +44,9 @@ public sealed class ChatHub(
             Context.ConnectionAborted);
 
         await Clients.Group(workspaceId.ToString()).SendAsync("ReceiveWorkspaceMessage", savedMsg);
+
+        // 비동기 Ambient 전달 (1:1 DM 제외, NFR-13 장애 격리)
+        _ = ambient.ForwardChatAsync(savedMsg);
     }
 
     // 4. 유저 간 1:1 DM 전송

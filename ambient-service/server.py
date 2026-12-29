@@ -2,11 +2,14 @@ import hmac
 import json
 import os
 import re
+import threading
+import time
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 from gate import M5Gate, VoiceBatchBuffer
 from memory import Conflict, InMemoryStore, build_prefix_cache_key
+from pc2_client import Pc2Client
 from queue_manager import PriorityQueueManager
 
 
@@ -30,15 +33,35 @@ class Busy(Exception):
 
 class AmbientServer(HTTPServer):
     # One event loop serializes UPSERT, admission and timer callbacks.
-    def __init__(self, address, store=None):
+    def __init__(self, address, store=None, pc2=None):
         super().__init__(address, Handler)
         self.store = store if store is not None else InMemoryStore()
         self.queue = PriorityQueueManager()
         self.gate = M5Gate()
         self.buffer = VoiceBatchBuffer()
+        self.pc2 = pc2 if pc2 is not None else Pc2Client()
         self.batch = os.getenv("VOICE_GATE_MODE", "A") == "A+D"
         self.retry = set()
         self.resume = {}
+        self._stop = threading.Event()
+
+    def process_one(self):
+        job = self.queue.dequeue()
+        if job is None:
+            return False
+        self.pc2.handle(job)
+        return True
+
+    def start_worker(self):
+        def loop():
+            while not self._stop.is_set():
+                if not self.process_one():
+                    self._stop.wait(0.1)
+        threading.Thread(target=loop, name="ambient-pc2-worker", daemon=True).start()
+
+    def server_close(self):
+        self._stop.set()
+        super().server_close()
 
     def dispatch(self, events):
         first = events[0]
@@ -193,4 +216,6 @@ class Handler(BaseHTTPRequestHandler):
 
 
 if __name__ == "__main__":
-    AmbientServer(("", 8091)).serve_forever()
+    srv = AmbientServer(("", 8091))
+    srv.start_worker()
+    srv.serve_forever()

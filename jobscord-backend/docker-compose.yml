@@ -30,6 +30,7 @@ services:
       McpServer__BaseUrl: ${McpServer__BaseUrl:-http://mcp_server:8090}
       McpServer__InternalSecret: ${MCP_INTERNAL_SECRET:-dev-mcp-secret-change-me}
       McpServer__ExecutionMode: ${MCP_EXECUTION_MODE:-mock}
+      AmbientServer__InternalSecret: ${AMBIENT_INTERNAL_SECRET:-}
     ports:
       - "5088:8080"
     depends_on:
@@ -54,6 +55,10 @@ services:
     environment:
       AMBIENT_INTERNAL_SECRET: ${AMBIENT_INTERNAL_SECRET:-}
       VOICE_GATE_MODE: ${VOICE_GATE_MODE:-A}
+      PC2_LLM_BASE_URL: ${PC2_LLM_BASE_URL:-}
+      PC2_LLM_MODEL: ${PC2_LLM_MODEL:-qwen4}
+      PC2_LLM_API_KEY: ${PC2_LLM_API_KEY:-}
+      MAIN_SERVER_URL: http://main_server:8080
 
   rtc_server:
     build:
@@ -63,6 +68,9 @@ services:
     restart: unless-stopped
     env_file:
       - .env
+    environment:
+      AmbientServer__BaseUrl: http://ambient_service:8091
+      AmbientServer__InternalSecret: ${AMBIENT_INTERNAL_SECRET:-}
     ports:
       - "5130:8080"
     depends_on:
