@@ -11,11 +11,11 @@ namespace MainServer.Controllers;
 public class AccountController : Controller
 {
     // 기본 로그인(Google) → Google 인증 페이지로 리다이렉트
-    // 인증이 끝나면 /signin-google 콜백을 미들웨어가 처리하고 returnUrl로 돌아옴
+    // remember=true면 30일 영속 쿠키, false면 브라우저 세션 쿠키로 발급
     [HttpGet("/Account/Login")]
-    public IActionResult Login(string? returnUrl = null)
+    public IActionResult Login(string? returnUrl = null, bool remember = false)
     {
-        return ChallengeWithScheme(GoogleDefaults.AuthenticationScheme, returnUrl);
+        return ChallengeWithScheme(GoogleDefaults.AuthenticationScheme, returnUrl, remember);
     }
 
     // FN-001: Google 계정 단일 로그인 원칙 — GitHub 독립 가입·로그인 차단 (연동은 /Account/Link/GitHub 사용)
@@ -43,16 +43,21 @@ public class AccountController : Controller
         return Challenge(props, GitHubAuthenticationDefaults.AuthenticationScheme);
     }
 
-    private IActionResult ChallengeWithScheme(string scheme, string? returnUrl)
+    private IActionResult ChallengeWithScheme(string scheme, string? returnUrl, bool remember)
     {
         if (string.IsNullOrEmpty(returnUrl) || !Url.IsLocalUrl(returnUrl))
         {
             returnUrl = "/";
         }
 
-        return Challenge(
-            new AuthenticationProperties { RedirectUri = returnUrl },
-            scheme);
+        var props = new AuthenticationProperties
+        {
+            RedirectUri = returnUrl,
+            IsPersistent = remember,
+            ExpiresUtc = remember ? DateTimeOffset.UtcNow.AddDays(30) : null
+        };
+
+        return Challenge(props, scheme);
     }
 
     // 로그아웃: 쿠키 삭제 (외부 OAuth 자체 로그인 세션은 유지됨)

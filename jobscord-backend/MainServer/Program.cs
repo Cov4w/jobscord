@@ -73,7 +73,9 @@ builder.Services
     })
     .AddCookie(options =>
     {
-        options.Cookie.SameSite = SameSiteMode.Strict;
+        options.Cookie.SameSite = SameSiteMode.Lax;
+        options.ExpireTimeSpan = TimeSpan.FromDays(30);
+        options.SlidingExpiration = true;
         options.Events.OnValidatePrincipal = async ctx =>
         {
             var users = ctx.HttpContext.RequestServices.GetRequiredService<IUserRepository>();

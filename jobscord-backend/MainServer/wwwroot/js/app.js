@@ -529,8 +529,29 @@ async function loadCards(wsId) {
   }
   if (state.cards.has(wsId)) return;
   state.cards.set(wsId, entry);
-  if (state.wsId === wsId) renderDrawer();
+  if (state.wsId === wsId) { renderFab(); renderDrawer(); }
 }
+
+// 새 AI 승인 카드가 생성되면 새로고침 없이 우하단 배지와 목록을 갱신한다.
+async function refreshCards(wsId) {
+  if (!wsId || state.screen !== "app" || state.wsId !== wsId || currentWs()?.done) return;
+  const e = state.cards.get(wsId);
+  if (!e) return;
+  try {
+    const list = await e.client.list();
+    const next = PuzzleCards.countWaiting(list);
+    const prev = e.count;
+    e.count = next;
+    if (cardPanel?.wsId === wsId) list.forEach((c) => cardPanel.view.update(c));
+    if ($("#card-n")) $("#card-n").textContent = next;
+    renderFab();
+    if (next > prev) toast(t("ai.newCard"));
+  } catch { /* 백그라운드 동기화 실패는 조용히 무시 */ }
+}
+
+setInterval(() => {
+  if (document.visibilityState === "visible" && state.screen === "app" && state.wsId) refreshCards(state.wsId);
+}, 5000);
 
 function aiHtml() {
   const e = state.cards.get(state.wsId);
@@ -641,7 +662,18 @@ async function busy(btn, work) {
 
 // ───────── 로그인 전, 초대 화면 ─────────
 
-const loginUrl = () => "/Account/Login" + (["invite", "approve"].includes(state.view) ? `?returnUrl=${encodeURIComponent("/" + location.hash)}` : "");
+const loginUrl = (remember = false) => {
+  const q = new URLSearchParams({ remember: String(remember) });
+  if (["invite", "approve"].includes(state.view)) q.set("returnUrl", "/" + location.hash);
+  return `/Account/Login?${q}`;
+};
+function loginPrompt() {
+  openModal(
+    t("login.keepTitle"),
+    `<p class="sub">${esc(t("login.keepDesc"))}</p>`,
+    `<button type="button" class="btn gh" data-a="close">${esc(t("common.cancel"))}</button><a class="btn ln" href="${loginUrl(false)}">${esc(t("login.keepSession"))}</a><a class="btn" href="${loginUrl(true)}">${esc(t("login.keepPersist"))}</a>`
+  );
+}
 // 로그인 전에도 언어를 바꿀 수 있다. 로그인 뒤에는 서버 설정에 저장한다.
 const langBtn = () => `<button type="button" class="btn gh sm" data-a="lang" data-v="${PuzzleI18n.other()}" lang="${PuzzleI18n.other()}" aria-label="${esc(t("lang.switchLabel"))}">${esc(t("lang.other"))}</button>`;
 const outTop = () => `<header class="obtop"><a class="brand" href="#workspaces">${logo(26)}Puzzle</a><span class="sp"></span>${langBtn()}${state.screen === "app"
@@ -657,18 +689,18 @@ function vLogin() {
   return `<div class="land"><header class="lhd"><span class="brand">${logo(30)}Puzzle</span><span class="sp"></span>${langBtn()}</header><main class="hero"><div class="copy">
     <h1 tabindex="-1">${esc(t("login.title1"))}<br>${esc(t("login.title2"))}</h1>
     <p class="lead">${esc(t("login.lead"))}</p>
-    <div class="row" style="gap:12px 16px"><a class="cta" href="${loginUrl()}">${ic("login")}${esc(t("common.googleContinue"))}</a><span style="font-size:14px;color:var(--ink2)">${esc(t("login.firstTime"))}</span></div>
+    <div class="row" style="gap:12px 16px"><button type="button" class="cta" data-a="login">${ic("login")}${esc(t("common.googleContinue"))}</button><span style="font-size:14px;color:var(--ink2)">${esc(t("login.firstTime"))}</span></div>
     <p class="note2" style="color:var(--ink2)">${ic("lock", "s")}<span>${esc(t("login.scope"))}</span></p></div>
     <div class="stage" aria-hidden="true"><div class="boardw"><div class="board dn"><div class="tray"></div>${T.map((p) => `<div class="pc" style="left:${((p[1] * 100 - 20) / 3).toFixed(2)}%;top:${((p[0] * 100 - 20) / 2).toFixed(2)}%;--d:0s"><svg viewBox="0 0 140 140"><path d="${piece(p[2])}" fill="${p[5]}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg><span class="lb" style="color:${p[6]}">${ic(p[4])}${esc(t("login.piece." + p[3]))}</span></div>`).join("")}</div></div></div></main></div>`;
 }
 
 const vLoginFail = () => {
-  const again = `<a class="btn" href="/Account/Login">${esc(t("login.relogin"))}</a>`;
+  const again = `<button type="button" class="btn" data-a="login">${esc(t("login.relogin"))}</button>`;
   return state.arg === "expired" ? center(t("login.expiredTitle"), t("login.expiredDesc"), again) : center(t("login.failTitle"), t("login.failDesc"), again);
 };
 
 const toWs = () => `<a class="btn ln" href="#workspaces">${esc(t("common.toWorkspaces"))}</a>`;
-const googleBtn = () => `<a class="btn" href="${loginUrl()}">${ic("login", "s")}${esc(t("common.googleContinue"))}</a>`;
+const googleBtn = () => `<button type="button" class="btn" data-a="login">${ic("login", "s")}${esc(t("common.googleContinue"))}</button>`;
 const copyRow = (id, value, label) => `<label class="fld">${esc(label)}<span class="copyrow"><input class="inp" id="${id}" readonly value="${esc(value)}"><button type="button" class="btn ln" data-a="copy" data-v="${id}">${esc(t("common.copyLink"))}</button></span></label>`;
 
 function vInvite() {
@@ -970,6 +1002,7 @@ async function approveRequest() {
 const ACTIONS = {
   boot,
   go: (v) => go(v),
+  login: () => loginPrompt(),
   close: closeModal,
   recon: () => connectHub(),
   reload: (v) => loadThread(v),
