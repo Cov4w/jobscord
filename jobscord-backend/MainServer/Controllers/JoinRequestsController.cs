@@ -23,7 +23,7 @@ public sealed class JoinRequestsController(IWorkspaceRepository workspaces, IJoi
     [HttpPost("join-requests/{requestId:guid}/reject"), Mutation]
     public async Task<IActionResult> Reject(Guid workspaceId, Guid requestId, CancellationToken ct)
     {
-        if (!await workspaces.IsPmAsync(workspaceId, User.GetRequiredUserId(), ct)) return Forbid();
+        if (await this.ActivePmAsync(workspaces, workspaceId, User.GetRequiredUserId(), ct) is { } denied) return denied;
         return await requests.RejectAsync(workspaceId, requestId, ct)
             ? NoContent() : Conflict(new { error = "REQUEST_NOT_PENDING" });
     }

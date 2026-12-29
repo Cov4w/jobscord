@@ -7,7 +7,18 @@ public record UserDto(Guid Id, string Login, string? Name, string? AvatarUrl);
 
 public record WorkspaceDto(Guid Id, string Name, Guid OwnerId, DateTime CreatedAt, string? RepositoryUrl); // Npgsql은 timestamptz를 DateTime(UTC)으로 읽음
 
-public record CreateWorkspaceRequest(string Name, string? RepositoryUrl = null);
+public record CreateWorkspaceRequest(string Name, string? RepositoryUrl = null,
+    [property: JsonPropertyName("invite_user_ids")] Guid[]? InviteUserIds = null);
+
+// GET /api/workspaces 항목: 완료한 워크스페이스도 포함하고 내 역할(pm·member)과 상태(active·completed)를 알려준다
+public record WorkspaceListItem(Guid Id, string Name, Guid OwnerId, DateTime CreatedAt, string? RepositoryUrl,
+    [property: JsonPropertyName("my_role")] string MyRole,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("category")] string? Category);
+
+public record WorkspaceAccess(bool IsPm, bool Completed);
+
+public record WorkspaceMember(Guid Id, string? Name, string? AvatarUrl, bool IsPm);
 
 public record UpdateWorkspaceRepositoryRequest(string? RepositoryUrl);
 

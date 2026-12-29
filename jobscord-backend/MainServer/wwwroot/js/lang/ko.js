@@ -30,8 +30,9 @@ PuzzleLang.ko = {
 
   // 오류
   "err.SOLE_PM": "PM을 맡은 워크스페이스가 있습니다. PM을 넘긴 뒤 탈퇴해 주세요.",
-  "err.PM_REQUIRED": "PM은 한 명 이상 있어야 합니다.",
-  "err.PM_MAJORITY_VIOLATION": "PM을 바꾸지 못했습니다. 지금은 멤버가 3명 이상이어야 넘길 수 있습니다.",
+  "err.SINGLE_PM_REQUIRED": "PM은 한 명만 지정할 수 있습니다. 넘겨받을 멤버를 한 명 고르세요.",
+  "err.WORKSPACE_COMPLETED": "완료된 워크스페이스입니다. 바꾸려면 PM이 먼저 다시 진행해야 합니다.",
+  "err.WORKSPACE_NOT_COMPLETED": "이미 진행 중인 워크스페이스입니다.",
   "err.DIRECT_JOIN_DISABLED": "초대 링크로 참여해 주세요.",
   "err.KEY_CONFLICT": "요청을 처리하지 못했습니다. 다시 시도해 주세요.",
   "err.401": "다시 로그인해 주세요.",
@@ -188,6 +189,8 @@ PuzzleLang.ko = {
   "ws.done": "완료한 워크스페이스",
   "ws.doneDesc": "대화를 볼 수만 있습니다.",
   "ws.view": "보기",
+  "ws.reopen": "다시 진행",
+  "ws.reopened": "워크스페이스를 다시 진행합니다.",
 
   // 새 워크스페이스
   "wsnew.title": "새 워크스페이스",
@@ -312,7 +315,7 @@ PuzzleLang.ko = {
   "pm.done": "{name} 님이 PM이 되었습니다.",
   "finish.title": "프로젝트를 완료할까요?",
   "finish.desc": "모든 멤버가 보기만 할 수 있게 됩니다.",
-  "finish.warn": "다시 여는 기능이 아직 없어 지금은 되돌릴 수 없습니다.",
+  "finish.warn": "PM은 나중에 다시 진행할 수 있습니다.",
   "finish.category": "분류",
   "finish.categoryPlaceholder": "예: 수업 프로젝트",
   "finish.categoryRequired": "분류를 입력해 주세요.",

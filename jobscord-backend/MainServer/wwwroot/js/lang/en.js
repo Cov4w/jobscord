@@ -30,8 +30,9 @@ PuzzleLang.en = {
 
   // Errors
   "err.SOLE_PM": "You are the PM of a workspace. Hand over the PM role before deleting your account.",
-  "err.PM_REQUIRED": "A workspace needs at least one PM.",
-  "err.PM_MAJORITY_VIOLATION": "Couldn't change the PM. The workspace needs at least 3 members for now.",
+  "err.SINGLE_PM_REQUIRED": "A workspace has exactly one PM. Pick one member to hand it to.",
+  "err.WORKSPACE_COMPLETED": "This workspace is completed. The PM has to reopen it before anything can change.",
+  "err.WORKSPACE_NOT_COMPLETED": "This workspace is already active.",
   "err.DIRECT_JOIN_DISABLED": "Please join with an invite link.",
   "err.KEY_CONFLICT": "Couldn't complete the request. Please try again.",
   "err.401": "Please log in again.",
@@ -188,6 +189,8 @@ PuzzleLang.en = {
   "ws.done": "Completed workspaces",
   "ws.doneDesc": "View-only conversations.",
   "ws.view": "View",
+  "ws.reopen": "Reopen",
+  "ws.reopened": "The workspace is active again.",
 
   // New workspace
   "wsnew.title": "New workspace",
@@ -312,7 +315,7 @@ PuzzleLang.en = {
   "pm.done": "{name} is now the PM.",
   "finish.title": "Complete this project?",
   "finish.desc": "All members will only be able to view.",
-  "finish.warn": "Reopening isn't available yet, so this can't be undone for now.",
+  "finish.warn": "The PM can reopen it later.",
   "finish.category": "Category",
   "finish.categoryPlaceholder": "e.g. Class project",
   "finish.categoryRequired": "Enter a category.",

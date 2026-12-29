@@ -180,6 +180,9 @@ public class UiSupportApisTests
         public ApprovalCard Card = null!;
         public Task<bool> IsMemberAsync(Guid workspaceId, Guid userId, CancellationToken ct) => Task.FromResult(Member);
         public Task<bool> IsPmAsync(Guid workspaceId, Guid userId, CancellationToken ct) => Task.FromResult(Pm);
+        public Task<WorkspaceAccess?> AccessAsync(Guid workspaceId, Guid userId, CancellationToken ct) =>
+            Task.FromResult<WorkspaceAccess?>(Member ? new(Pm, false) : null);
+        public Task<bool> ReopenAsync(Guid workspaceId, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<IReadOnlyList<PendingRequest>> ListAsync(Guid workspaceId, bool reissue, CancellationToken ct)
         {
@@ -221,11 +224,11 @@ public class UiSupportApisTests
         public Task<bool> ArchiveAsync(Guid workspaceId, string category, CancellationToken ct) => throw new NotSupportedException();
         public Task<Invite?> IssueAsync(Guid workspaceId, DateTime? expiresAt, Guid? requestId, CancellationToken ct) => throw new NotSupportedException();
         public Task<AiConfig?> AiConfigAsync(Guid workspaceId, Guid userId, AiConfigRequest? patch, CancellationToken ct) => throw new NotSupportedException();
-        public Task<IReadOnlyList<WorkspaceDto>> GetMineAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<WorkspaceListItem>> GetMineAsync(Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<WorkspaceDto> CreateAsync(Guid ownerId, string name, string? repositoryUrl, CancellationToken ct) => throw new NotSupportedException();
         public Task<WorkspaceDto?> JoinAsync(Guid workspaceId, Guid userId, CancellationToken ct) => throw new NotSupportedException();
         public Task<WorkspaceDto?> UpdateRepositoryUrlAsync(Guid workspaceId, string? repositoryUrl, CancellationToken ct) => throw new NotSupportedException();
-        public Task<IReadOnlyList<UserDto>> GetMembersAsync(Guid workspaceId, CancellationToken ct) => throw new NotSupportedException();
+        public Task<IReadOnlyList<WorkspaceMember>> GetMembersAsync(Guid workspaceId, CancellationToken ct) => throw new NotSupportedException();
         public Task<bool> CancelAsync(Guid workspaceId, Guid inviteId, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> RequestAsync(Guid inviteId, Guid userId, bool reissue, CancellationToken ct) => throw new NotSupportedException();
         public Task<Guid?> ApproveJoinAsync(Guid workspaceId, Guid requestId, CancellationToken ct) => throw new NotSupportedException();
