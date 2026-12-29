@@ -69,7 +69,9 @@ public sealed class MeController(
     [HttpPatch("settings"), Mutation]
     public async Task<IActionResult> UpdateSettings(SettingsPatch req, CancellationToken ct)
     {
-        if (req.Language is not (null or "ko" or "en") || req.Llm is not (null or "qwen4"))
+        if (req.Llm is not null)
+            return BadRequest(new { error = "WORKSPACE_AI_CONFIG_ONLY", message = "AI 모델 설정은 PM이 워크스페이스 설정(/ai-config)에서 변경합니다." });
+        if (req.Language is not (null or "ko" or "en"))
             return BadRequest();
         return await users.SettingsAsync(User.GetRequiredUserId(), req, ct) is { } settings ? Ok(settings) : Unauthorized();
     }

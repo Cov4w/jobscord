@@ -30,7 +30,7 @@ const state = {
   wsm: false,
   drw: "",                // "" | ct(연락처) | ai
   ctTab: "list",          // list | dm
-  lib: "repos",
+  lib: "docs",
   repoFilter: "",
   joinReq: null,          // { id, kind: "join" | "link" }
   newLink: "",
@@ -734,9 +734,8 @@ function reposHtml() {
 }
 
 const vLibrary = () => doneNote() + head(t("nav.library")) + `<div class="body"><div class="row gap" style="gap:12px">
-  <div class="seg" role="group" aria-label="${esc(t("lib.kind"))}">${["docs", "repos", "files"].map((k) => `<button data-a="lib" data-v="${k}" aria-pressed="${state.lib === k}">${esc(t("lib." + k))}</button>`).join("")}</div>
-  ${state.lib === "repos" && githubState() === "ok" ? `<label style="flex:1 1 200px;max-width:340px"><span class="sr">${esc(t("lib.search"))}</span><input class="inp" id="repo-q" type="search" value="${esc(state.repoFilter)}" placeholder="${esc(t("lib.searchPlaceholder"))}"></label>` : ""}</div>
-  <div id="lib">${state.lib === "repos" ? reposHtml() : state.lib === "docs" ? empty(t("lib.docsSoon"), t("lib.docsSoonHint")) : empty(t("lib.filesSoon"), t("lib.filesSoonHint"))}</div></div>`;
+  <div class="seg" role="group" aria-label="${esc(t("lib.kind"))}">${["docs", "github", "files"].map((k) => `<button data-a="lib" data-v="${k}" aria-pressed="${state.lib === k}">${esc(t("lib." + k))}</button>`).join("")}</div></div>
+  <div id="lib">${state.lib === "docs" ? empty(t("lib.docsSoon"), t("lib.docsSoonHint")) : state.lib === "github" ? empty(t("lib.githubSoon"), t("lib.githubSoonHint")) : empty(t("lib.filesSoon"), t("lib.filesSoonHint"))}</div></div>`;
 
 async function loadRepos() {
   if (githubState() !== "ok") return;
@@ -987,7 +986,7 @@ const ACTIONS = {
   },
   cttab(v) { state.ctTab = v; state.dmId = null; renderDrawer(); $(`[data-a=cttab][data-v=${v}]`)?.focus(); },
   dm: (v) => openDm(v),
-  lib(v) { state.lib = v; renderView(); if (v === "repos") loadRepos(); },
+  lib(v) { state.lib = v; renderView(); },
   async copy(v) {
     const input = $("#" + v);
     try {

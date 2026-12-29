@@ -47,13 +47,15 @@ public sealed class AiCardRepository(NpgsqlDataSource source) : IAiCardRepositor
                 status = CASE WHEN @approve THEN 'approved' ELSE status END,
                 execution_status = CASE WHEN @approve THEN 'queued' ELSE execution_status END,
                 version = version + 1, updated_at = now()
-            WHERE workspace_id = @workspaceId AND id = @cardId AND status = 'pending' AND version = @expected_version
+            WHERE workspace_id = @workspaceId AND id = @cardId AND status = 'pending'
+              AND created_at >= now() - interval '30 days' AND version = @expected_version
             """, new { workspaceId, cardId, edit.expected_version, form = edit.form?.GetRawText(), approve }, ct);
 
     public Task<ApprovalCard?> RejectAsync(Guid workspaceId, Guid cardId, RejectCard request, CancellationToken ct) =>
         WriteAsync("""
             UPDATE approval_cards SET status = 'rejected', reject_reason = @reason, version = version + 1, updated_at = now()
-            WHERE workspace_id = @workspaceId AND id = @cardId AND status = 'pending' AND version = @expected_version
+            WHERE workspace_id = @workspaceId AND id = @cardId AND status = 'pending'
+              AND created_at >= now() - interval '30 days' AND version = @expected_version
             """, new { workspaceId, cardId, request.expected_version, request.reason }, ct);
 
     public Task<ApprovalCard?> RetryAsync(Guid workspaceId, Guid cardId, RetryCard request, CancellationToken ct) =>

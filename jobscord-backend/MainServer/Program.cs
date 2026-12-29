@@ -135,11 +135,7 @@ builder.Services
                 return;
             }
 
-            var userId = await users.UpsertGitHubUserAsync(
-                gitHubId, login, name, avatarUrl, ctx.AccessToken, ctx.HttpContext.RequestAborted);
-
-            identity.AddClaim(new Claim(ClaimsPrincipalExtensions.UserIdClaim, userId.ToString()));
-            identity.AddClaim(new Claim("auth_provider", "github"));
+            ctx.Fail("GitHub standalone login is disabled. Sign in with Google and link GitHub in Settings.");
         };
     })
     .AddGoogle(options =>
