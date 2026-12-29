@@ -161,7 +161,7 @@ button { cursor: pointer; }
 .row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 
 /* 로그인 랜딩 */
-.land { flex: 1; overflow-y: auto; background: var(--bg); }
+.land { flex: 1; overflow: hidden auto; background: var(--bg); } /* 흩어진 조각 때문에 옆으로 밀리지 않게 한다 */
 .lhd { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 18px clamp(20px, 5vw, 64px); }
 .brand { display: flex; align-items: center; gap: 10px; font-size: 21px; font-weight: 800; letter-spacing: -.02em; color: var(--ink); text-decoration: none; }
 .hero { display: flex; flex-wrap: wrap; align-items: center; gap: clamp(28px, 5vw, 72px); max-width: 1280px; margin: 0 auto; padding: 4px clamp(20px, 5vw, 64px) 24px; }
@@ -180,31 +180,39 @@ button { cursor: pointer; }
 .boardw { position: relative; width: 100%; max-width: 520px; padding: 52px 44px 44px; }
 .board { position: relative; width: 100%; aspect-ratio: 3/2; }
 .tray { position: absolute; inset: -18px; border-radius: 22px; background: #E7E9EC; }
-.pc { position: absolute; width: 46.667%; height: 70%; transform: translate(var(--x), var(--y)) rotate(var(--r)); transition: transform .95s cubic-bezier(.18, .9, .24, 1.12) var(--d); }
-.board.as .pc:not(.last), .board.dn .pc { transform: none; }
+/* 로그인 화면 퍼즐: 흩어짐 → .as(AI가 맞추고 마지막 조각만 떠 있음) → .dn(사람이 끼움). 상태는 app.js의 landPhase가 바꾼다. */
+.pc { position: absolute; width: 46.667%; height: 70%; transform: translate(var(--x), var(--y)) rotate(var(--r)); transition: transform .95s var(--fit) calc(var(--d) * .35); }
+.board.as .pc, .board.dn .pc { transform: none; transition-delay: var(--d); }
 .board.as .pc.last { transform: translate(34%, 22%) rotate(-6deg); transition-delay: .82s; }
 .board.dn .pc.last { transition-delay: 0s; }
-.pc > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 6px 10px rgba(34, 40, 51, .13)); }
+.last { z-index: 2; }
+.pc > svg, .bob > svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; filter: drop-shadow(0 6px 10px rgba(34, 40, 51, .13)); }
 .pc .lb { position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); display: flex; flex-direction: column; align-items: center; gap: 6px; font-size: clamp(13px, 1.2vw, 15px); font-weight: 600; white-space: nowrap; }
 .pc .lb .ic { width: 22px; height: 22px; }
 .bob { position: absolute; inset: 0; }
 .board.as .last .bob { animation: bob 2.6s ease-in-out 1.8s infinite; }
 @keyframes bob { 50% { transform: translateY(-10px) rotate(4deg); } }
-.lastb { position: absolute; inset: 0; border: 0; padding: 0; background: transparent; color: #fff; cursor: default; }
-.board.as .lastb { cursor: pointer; }
-.slot { position: absolute; left: 60%; top: 40%; width: 46.667%; height: 70%; overflow: visible; }
-.board.dn .slot { display: none; }
+.board:not(.dn) .bob { cursor: pointer; }
+.bob > svg { transition: filter .2s; }
+.board.as .bob:hover > svg { filter: drop-shadow(0 14px 18px rgba(27, 42, 36, .32)); }
+.slot { position: absolute; left: 60%; top: 40%; width: 46.667%; height: 70%; overflow: visible; transition: opacity .3s; }
+.board.dn .slot { opacity: 0; transition-delay: .45s; } /* 조각이 덮은 뒤에 사라진다 */
 .glow { position: absolute; inset: -18px; border-radius: 22px; border: 3px solid var(--te); opacity: 0; pointer-events: none; }
-.board.dn .glow { animation: glow 1.8s ease-out .7s both; }
+.board.hit .glow { animation: glow 1.8s ease-out .7s both; }
 @keyframes glow { 35% { opacity: 1; } 100% { opacity: 0; transform: scale(1.03); } }
 .steps { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 8px 10px; }
-.steps li { display: flex; align-items: center; gap: 8px; padding: 5px 14px 5px 5px; border-radius: 8px; border: 1px solid #D9DCE1; background: #fff; color: var(--mut); font-size: 14px; font-weight: 600; }
+.steps li { display: flex; align-items: center; gap: 8px; padding: 5px 14px 5px 5px; border-radius: 8px; border: 1px solid #D9DCE1; background: #fff; color: var(--mut); font-size: 14px; font-weight: 600; transition: background .4s, border-color .4s, color .4s; }
 .steps li.on { background: var(--ink); border-color: var(--ink); color: #fff; }
 .steps li.ok { color: var(--ink); }
-.steps .n { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #E7E9EC; color: var(--ink); font-size: 13px; }
+.steps .n { display: grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: #E7E9EC; color: var(--ink); font-size: 13px; transition: background .4s; }
 .steps li.on .n { background: #fff; }
 .steps li.ok .n { background: var(--mint); }
-.lcap { margin: 0; max-width: 440px; min-height: 48px; text-align: center; font-size: 14.5px; line-height: 1.65; color: var(--ink2); }
+.lcap { margin: 0; max-width: 440px; min-height: 48px; text-align: center; text-wrap: balance; font-size: 14.5px; line-height: 1.65; color: var(--ink2); }
+@media (max-width: 640px) { /* 휴대폰에서도 세 단계가 한 줄에 들어간다 */
+  .steps { gap: 6px; }
+  .steps li { gap: 6px; padding: 4px 10px 4px 4px; font-size: 13px; }
+  .steps .n { width: 22px; height: 22px; font-size: 12px; }
+}
 
 /* 앱 틀 (헤더형) */
 .app {
@@ -453,7 +461,8 @@ button { cursor: pointer; }
 /* ───────── Puzzle 화면 (docs/prototype/puzzle-ui.html 기준) ───────── */
 [hidden] { display: none !important; }
 h1:focus, h2:focus { outline: none; }
-.msg { animation: none; }
+.msg { animation: none; } /* 대화를 열 때는 멈춰 있고, 방금 온 메시지만 떠오른다 */
+.msg.fresh { animation: in .32s var(--out) both; }
 .btn:active, .chip:active { transform: translateY(1px); }
 .btn.ln, .btn.gh, .btn.tx { transition: background .15s; }
 .btn.tx { background: none; color: var(--co); padding: 0 6px; min-height: 34px; font-size: 14px; }

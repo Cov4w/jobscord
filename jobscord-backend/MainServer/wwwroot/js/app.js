@@ -38,6 +38,7 @@ const state = {
   newLink: "",
   cards: new Map(),       // wsId -> { client, count } | null(카드 API 없음)
   ai: new Map(),          // wsId -> { provider, model, configured } (PM만 받을 수 있음)
+  land: "sc",             // 로그인 화면 퍼즐: sc(흩어짐) | as(AI가 맞춤) | dn(사람이 끼움)
 };
 
 const $ = (s, r = document) => r.querySelector(s);
@@ -77,7 +78,8 @@ const badge = (n) => n ? `<span class="badge">${n > 99 ? "99+" : n}</span>` : ""
 const head = (title, s = "", act = "") => `<header class="vh"><div class="tt"><h1 tabindex="-1">${esc(title)}</h1>${s ? `<p class="s">${esc(s)}</p>` : ""}</div><div class="act">${act}</div></header>`;
 const empty = (title, d, b = "") => `<div class="empty"><h3>${esc(title)}</h3><p>${esc(d)}</p>${b ? `<div class="acts">${b}</div>` : ""}</div>`;
 // 한 번만 움직이고 끝나는 효과. 기기에서 "동작 줄이기"를 켰으면 움직이지 않는다.
-const move = (el, frames, opt) => el && !matchMedia("(prefers-reduced-motion: reduce)").matches ? el.animate(frames, { easing: "cubic-bezier(.16, 1, .3, 1)", ...opt }) : null;
+const still = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+const move = (el, frames, opt) => el && !still() ? el.animate(frames, { easing: "cubic-bezier(.16, 1, .3, 1)", ...opt }) : null;
 // AI 창이 비었을 때 보이는 그림: 맞출 자리 위에 떠 있는 퍼즐 조각
 const idleArt = () => `<div class="idle" aria-hidden="true"><svg viewBox="0 0 140 140"><path class="slot-p" d="${LOGO}"/></svg><svg class="move-p" viewBox="0 0 140 140"><path d="${LOGO}" fill="#1F5C4A"/></svg></div>`;
 const loadingHtml = () => `<div class="row mut" role="status"><span class="spin"></span>${esc(t("common.loading"))}</div>`;
@@ -391,7 +393,7 @@ async function onMessage(key, msg) {
   if (!state.users.has(msg.senderId)) await loadUsers().catch(() => {});
   const mine = msg.senderId === state.me?.id;
   if (openThreads().includes(key)) {
-    renderMsgs(key, mine);
+    renderMsgs(key, mine, msg.id);
     if (!mine) $("#live").textContent = `${nameOf(state.users.get(msg.senderId))}: ${msg.content}`;
   } else if (!mine) {
     state.unread.set(key, (state.unread.get(key) || 0) + 1);
@@ -400,7 +402,7 @@ async function onMessage(key, msg) {
   }
 }
 
-function renderMsgs(key, toEnd = false) {
+function renderMsgs(key, toEnd = false, newId = null) { // newId: 방금 온 메시지. 이것만 움직이며 나타난다
   const box = $(key.startsWith("ws:") ? "#msgs" : "#dm-msgs");
   if (!box || box.dataset.key !== key) return;
   const th = state.threads.get(key);
@@ -430,7 +432,7 @@ function renderMsgs(key, toEnd = false) {
     const cont = prev && prev.m.senderId === m.senderId && at - prev.at < 5 * 60_000;
     prev = { m, at };
     const canDm = !me && user && key.startsWith("ws:");
-    return out + `<div class="msg ${cont ? "cont" : ""}">${av(user)}<div style="flex:1">${cont ? "" : `<button type="button" class="who" ${canDm ? `data-a="dm" data-v="${esc(m.senderId)}" title="${esc(t("chat.dmTitle"))}"` : "disabled"}>${esc(nameOf(user))}${me ? esc(t("common.meSuffix")) : ""}</button><time>${PuzzleI18n.time(at)}</time>`}<p>${esc(m.content)}</p></div></div>`;
+    return out + `<div class="msg ${cont ? "cont" : ""} ${m.id === newId ? "fresh" : ""}">${av(user)}<div style="flex:1">${cont ? "" : `<button type="button" class="who" ${canDm ? `data-a="dm" data-v="${esc(m.senderId)}" title="${esc(t("chat.dmTitle"))}"` : "disabled"}>${esc(nameOf(user))}${me ? esc(t("common.meSuffix")) : ""}</button><time>${PuzzleI18n.time(at)}</time>`}<p>${esc(m.content)}</p></div></div>`;
   }).join("");
   box.scrollTop = toEnd || nearEnd ? box.scrollHeight : top;
 }
@@ -827,18 +829,63 @@ const outTop = () => `<header class="obtop"><a class="brand" href="#workspaces">
   ? `<span class="row">${av(state.me, "s")}${esc(nameOf(state.me))}</span><form method="post" action="/Account/Logout"><button class="btn gh sm">${esc(t("common.logout"))}</button></form>` : ""}</header>`;
 const center = (title, d, b) => `<div class="obwrap">${outTop()}<main class="ob"><div class="cen"><section class="panel">${logo(40)}<h1 tabindex="-1">${esc(title)}</h1><p class="sub">${esc(d)}</p>${b}<p class="err" id="p-err" role="alert"></p></section></div></main></div>`;
 
+const LAND = ["sc", "as", "dn"]; // 흩어진 기록 → AI가 맞춤 → 사람이 승인
+// 퍼즐 조각: 줄, 칸, 모서리, 이름, 아이콘, 바탕색, 글자색, 흩어졌을 때의 가로·세로·기울기
+const LAND_PIECES = [
+  [0, 0, [0, 1, -1, 0], "chat", "chat", "#DCEBE4", "#1B2A24", "-52%", "-34%", "-14deg"],
+  [0, 1, [0, -1, 1, -1], "meeting", "mic", "#1F5C4A", "#fff", "4%", "-58%", "9deg"],
+  [0, 2, [0, 0, -1, 1], "doc", "doc", "#F4EAD3", "#1B2A24", "54%", "-24%", "16deg"],
+  [1, 0, [1, -1, 0, 0], "calendar", "cal", "#B9852B", "#1B2A24", "-56%", "22%", "11deg"],
+  [1, 1, [-1, 1, 0, 1], "issue", "code", "#E1EEE6", "#1B2A24", "-6%", "24%", "-10deg"],
+  [1, 2, [1, 0, 0, -1], "approve", "check", "#1B2A24", "#fff", "52%", "22%", "-12deg"],
+];
+
 function vLogin() {
-  const T = [
-    [0, 0, [0, 1, -1, 0], "chat", "chat", "#DCEBE4", "#1B2A24"], [0, 1, [0, -1, 1, -1], "meeting", "mic", "#1F5C4A", "#fff"],
-    [0, 2, [0, 0, -1, 1], "doc", "doc", "#F4EAD3", "#1B2A24"], [1, 0, [1, -1, 0, 0], "calendar", "cal", "#B9852B", "#1B2A24"],
-    [1, 1, [-1, 1, 0, 1], "issue", "code", "#E1EEE6", "#1B2A24"], [1, 2, [1, 0, 0, -1], "approve", "check", "#1B2A24", "#fff"],
-  ];
+  const pieces = LAND_PIECES.map((p, i) => {
+    const last = p[3] === "approve"; // 마지막 조각은 사람이 끼운다
+    const face = `<svg viewBox="0 0 140 140"><path d="${piece(p[2])}" fill="${p[5]}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg><span class="lb" style="color:${p[6]}">${ic(p[4])}${esc(t("login.piece." + p[3]))}</span>`;
+    return `<div class="pc${last ? " last" : ""}" style="left:${((p[1] * 100 - 20) / 3).toFixed(2)}%;top:${((p[0] * 100 - 20) / 2).toFixed(2)}%;--x:${p[7]};--y:${p[8]};--r:${p[9]};--d:${last ? 120 : i * 160}ms">${last ? `<div class="bob" data-a="place">${face}</div>` : face}</div>`;
+  }).join("");
   return `<div class="land"><header class="lhd"><span class="brand">${logo(30)}Puzzle</span><span class="sp"></span>${langBtn()}</header><main class="hero"><div class="copy">
     <h1 tabindex="-1">${esc(t("login.title1"))}<br>${esc(t("login.title2"))}</h1>
     <p class="lead">${esc(t("login.lead"))}</p>
     <div class="row" style="gap:12px 16px"><button type="button" class="cta" data-a="login">${ic("login")}${esc(t("common.googleContinue"))}</button><span style="font-size:14px;color:var(--ink2)">${esc(t("login.firstTime"))}</span></div>
     <p class="note2" style="color:var(--ink2)">${ic("lock", "s")}<span>${esc(t("login.scope"))}</span></p></div>
-    <div class="stage" aria-hidden="true"><div class="boardw"><div class="board dn"><div class="tray"></div>${T.map((p) => `<div class="pc" style="left:${((p[1] * 100 - 20) / 3).toFixed(2)}%;top:${((p[0] * 100 - 20) / 2).toFixed(2)}%;--d:0s"><svg viewBox="0 0 140 140"><path d="${piece(p[2])}" fill="${p[5]}" stroke="#fff" stroke-width="2.5" stroke-linejoin="round"/></svg><span class="lb" style="color:${p[6]}">${ic(p[4])}${esc(t("login.piece." + p[3]))}</span></div>`).join("")}</div></div></div></main></div>`;
+    <div class="stage"><div class="boardw" aria-hidden="true"><div class="board" id="board"><div class="tray"></div><svg class="slot" viewBox="0 0 140 140"><path d="${piece(LAND_PIECES.at(-1)[2])}" fill="#DEE1E5" stroke="#8C929C" stroke-width="1.5" stroke-dasharray="5 5"/></svg>${pieces}<div class="glow"></div></div></div>
+    <ol class="steps" id="lsteps" aria-label="${esc(t("login.steps"))}">${LAND.map((k, i) => `<li><span class="n">${i + 1}</span>${esc(t("login.step." + k))}</li>`).join("")}</ol><p class="lcap" id="lcap"></p><button type="button" class="btn ln" id="lbtn"></button></div></main></div>`;
+}
+
+let landTimer = 0, landSeen = null;
+
+function landPhase(p) {
+  clearTimeout(landTimer);
+  landSeen?.disconnect();
+  state.land = p;
+  const board = $("#board"), btn = $("#lbtn"), now = LAND.indexOf(p);
+  if (!board) return;
+  board.classList.toggle("as", p === "as");
+  board.classList.toggle("dn", p === "dn");
+  board.classList.remove("hit");
+  document.querySelectorAll("#lsteps li").forEach((li, i) => {
+    li.className = i === now ? "on" : i < now ? "ok" : "";
+    if (i === now) li.setAttribute("aria-current", "step"); else li.removeAttribute("aria-current");
+  });
+  $("#lcap").textContent = t("login.cap." + p);
+  btn.dataset.a = p === "dn" ? "replay" : "place";
+  btn.textContent = t(p === "dn" ? "login.replay" : "login.place");
+}
+
+// 로그인 화면을 그린 뒤 부른다. 언어를 바꿔 다시 그려도 맞춘 상태는 그대로 둔다.
+function startLanding() {
+  landPhase(state.land === "sc" && still() ? "as" : state.land);
+  if (state.land !== "sc" || !$("#board")) return;
+  // 퍼즐이 눈에 보일 때 맞추기 시작한다. 작은 화면이나 뒤에 열린 탭에서도 처음부터 볼 수 있다.
+  landSeen = new IntersectionObserver((list) => {
+    if (!list.some((e) => e.isIntersecting)) return;
+    landSeen.disconnect();
+    landTimer = setTimeout(() => landPhase("as"), 450);
+  }, { threshold: .4 });
+  landSeen.observe($("#board"));
 }
 
 const vLoginFail = () => {
@@ -1021,7 +1068,10 @@ function render() {
   const root = $("#root");
   if (state.screen === "loading") root.innerHTML = `<div class="screen-center" role="status"><span class="spin lg"></span><span class="sr">${esc(t("common.loading"))}</span></div>`;
   else if (state.screen === "error") root.innerHTML = center(t("err.serverTitle"), t("err.serverDesc"), `<button class="btn" data-a="boot">${esc(t("common.retry"))}</button>`);
-  else if (state.screen === "out") root.innerHTML = state.view === "invite" ? vInvite() : state.view === "approve" ? vApprove() : state.view === "loginfail" ? vLoginFail() : vLogin();
+  else if (state.screen === "out") {
+    root.innerHTML = state.view === "invite" ? vInvite() : state.view === "approve" ? vApprove() : state.view === "loginfail" ? vLoginFail() : vLogin();
+    startLanding();
+  }
   else if (FULL[state.view]) root.innerHTML = FULL[state.view]();
   else {
     if (!$("#app")) root.innerHTML = `<div class="app" id="app"><header class="side" id="top"></header><main class="main"><div id="view" style="flex:1;min-height:0;display:flex;flex-direction:column"></div></main><section class="drw" id="drw" role="dialog" aria-labelledby="dh" inert></section><button class="fab" id="fab" data-a="drw" data-v="ai"></button></div>`;
@@ -1171,6 +1221,19 @@ const ACTIONS = {
   boot,
   go: (v) => go(v),
   login: () => loginPrompt(),
+  place() {
+    if (state.land === "dn") return;
+    const bob = $(".bob"), from = getComputedStyle(bob).transform;
+    landPhase("dn");
+    move(bob, [{ transform: from }, { transform: "none" }], { duration: 400 }); // 떠 있던 자리에서 튀지 않고 이어서 들어간다
+    $("#board").classList.add("hit"); // 테두리는 직접 끼웠을 때만 빛난다
+    $("#live").textContent = t("login.cap.dn");
+  },
+  replay() {
+    if (still()) return landPhase("as");
+    landPhase("sc");
+    landTimer = setTimeout(() => landPhase("as"), 1350);
+  },
   openai() { hideCardBanner(); if (state.drw !== "ai") ACTIONS.drw("ai"); },
   close: closeModal,
   recon: () => connectHub(),
