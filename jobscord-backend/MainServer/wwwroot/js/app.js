@@ -310,6 +310,7 @@ async function connectHub() {
       .build();
     c.on("ReceiveWorkspaceMessage", (m) => onMessage("ws:" + m.workspaceId, m));
     c.on("ReceiveDirectMessage", (m) => onMessage("dm:" + (m.senderId === state.me?.id ? m.receiverId : m.senderId), m));
+    c.on("ReceiveAiCardCreated", (ev) => onAiCardCreated(ev));
     c.onreconnecting(() => setConn("retry"));
     c.onreconnected(() => onConnected(true));
     c.onclose(() => { if (state.connection === c) setConn("bad"); });
@@ -334,6 +335,7 @@ async function onConnected(again) {
   const open = openThreads();
   for (const key of [...state.threads.keys()]) if (!open.includes(key)) state.threads.delete(key);
   await Promise.all(open.map((key) => loadThread(key, true)));
+  if (state.wsId) refreshCards(state.wsId);
 }
 
 async function joinRoom(id) {
@@ -607,26 +609,57 @@ async function loadCards(wsId) {
   if (state.wsId === wsId) { renderFab(); renderDrawer(); }
 }
 
-// 새 AI 승인 카드가 생성되면 새로고침 없이 우하단 배지와 목록을 갱신한다.
-async function refreshCards(wsId) {
-  if (!wsId || state.screen !== "app" || state.wsId !== wsId || currentWs()?.done) return;
-  const e = state.cards.get(wsId);
-  if (!e) return;
+let cardPopTimer = 0;
+
+function hideCardBanner() {
+  clearTimeout(cardPopTimer);
+  const w = $("#card-pop-wrap");
+  if (w) w.innerHTML = "";
+}
+
+function showCardBanner(ev) {
+  const w = $("#card-pop-wrap");
+  if (!w) return;
+  clearTimeout(cardPopTimer);
+  const detail = ev?.title ? `${t("ai.popTitle")} · ${ev.title}` : t("ai.newCard");
+  w.innerHTML = `<button type="button" class="card-pop" data-a="openai"><span class="card-pop-dot" aria-hidden="true"></span><span class="card-pop-txt"><b>${esc(t("ai.popTitle"))}</b><span>${esc(ev?.title || t("ai.newCard"))}</span></span><span class="card-pop-go">${esc(t("ai.popOpen"))}</span></button>`;
+  announce(detail);
+  cardPopTimer = setTimeout(hideCardBanner, 7000);
+}
+
+// SignalR ReceiveAiCardCreated 또는 재연결·탭 복귀 시 1회 최신 카드 목록을 동기화한다.
+async function refreshCards(wsId, { notify = null } = {}) {
+  if (!wsId || state.screen !== "app" || currentWs()?.done) return;
+  let e = state.cards.get(wsId);
+  if (!e) {
+    e = { client: cardApi(wsId), count: 0 };
+    state.cards.set(wsId, e);
+  }
   try {
     const list = await e.client.list();
     const next = PuzzleCards.countWaiting(list);
-    const prev = e.count;
     e.count = next;
-    if (cardPanel?.wsId === wsId) list.forEach((c) => cardPanel.view.update(c));
-    if ($("#card-n")) $("#card-n").textContent = next;
-    renderFab();
-    if (next > prev) toast(t("ai.newCard"));
+    if (cardPanel?.wsId === wsId) [...list].reverse().forEach((c) => cardPanel.view.update(c));
+    if (state.wsId === wsId) {
+      if ($("#card-n")) $("#card-n").textContent = next;
+      renderFab();
+      document.title = next ? `(${next}) Puzzle` : "Puzzle";
+    }
+    if (notify) showCardBanner(notify);
   } catch { /* 백그라운드 동기화 실패는 조용히 무시 */ }
 }
 
-setInterval(() => {
+function onAiCardCreated(ev) {
+  const wsId = ev?.workspace_id || ev?.workspaceId;
+  if (!wsId || state.screen !== "app") return;
+  if (state.wsId && String(wsId).toLowerCase() === String(state.wsId).toLowerCase()) {
+    refreshCards(state.wsId, { notify: ev });
+  }
+}
+
+document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.screen === "app" && state.wsId) refreshCards(state.wsId);
-}, 5000);
+});
 
 function aiHtml() {
   const e = state.cards.get(state.wsId);
@@ -1078,6 +1111,7 @@ const ACTIONS = {
   boot,
   go: (v) => go(v),
   login: () => loginPrompt(),
+  openai() { hideCardBanner(); if (state.drw !== "ai") ACT.drw("ai"); },
   close: closeModal,
   recon: () => connectHub(),
   reload: (v) => loadThread(v),
