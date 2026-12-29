@@ -76,6 +76,10 @@ const av = (u, c = "") => u?.avatarUrl
 const badge = (n) => n ? `<span class="badge">${n > 99 ? "99+" : n}</span>` : "";
 const head = (title, s = "", act = "") => `<header class="vh"><div class="tt"><h1 tabindex="-1">${esc(title)}</h1>${s ? `<p class="s">${esc(s)}</p>` : ""}</div><div class="act">${act}</div></header>`;
 const empty = (title, d, b = "") => `<div class="empty"><h3>${esc(title)}</h3><p>${esc(d)}</p>${b ? `<div class="acts">${b}</div>` : ""}</div>`;
+// 한 번만 움직이고 끝나는 효과. 기기에서 "동작 줄이기"를 켰으면 움직이지 않는다.
+const move = (el, frames, opt) => el && !matchMedia("(prefers-reduced-motion: reduce)").matches ? el.animate(frames, { easing: "cubic-bezier(.16, 1, .3, 1)", ...opt }) : null;
+// AI 창이 비었을 때 보이는 그림: 맞출 자리 위에 떠 있는 퍼즐 조각
+const idleArt = () => `<div class="idle" aria-hidden="true"><svg viewBox="0 0 140 140"><path class="slot-p" d="${LOGO}"/></svg><svg class="move-p" viewBox="0 0 140 140"><path d="${LOGO}" fill="#1F5C4A"/></svg></div>`;
 const loadingHtml = () => `<div class="row mut" role="status"><span class="spin"></span>${esc(t("common.loading"))}</div>`;
 const field = (id, label, html) => `<label class="fld">${esc(label)}${html}<span class="err" id="${id}-e"></span></label>`;
 
@@ -615,8 +619,11 @@ let cardPopTimer = 0;
 
 function hideCardBanner() {
   clearTimeout(cardPopTimer);
-  const w = $("#card-pop-wrap");
-  if (w) w.innerHTML = "";
+  const el = $("#card-pop-wrap .card-pop");
+  if (!el) return;
+  el.inert = true;
+  const out = move(el, { opacity: 0, transform: "scale(.6)" }, { duration: 160, easing: "ease-in", fill: "forwards" });
+  if (out) out.onfinish = () => el.remove(); else el.remove();
 }
 
 function showCardBanner(ev) {
@@ -642,9 +649,9 @@ async function refreshCards(wsId, { notify = null } = {}) {
     const list = await e.client.list();
     const next = PuzzleCards.countWaiting(list);
     e.count = next;
-    if (cardPanel?.wsId === wsId) [...list].reverse().forEach((c) => cardPanel.view.update(c));
+    if (cardPanel?.wsId === wsId) cardPanel.view.sync(list);
     if (state.wsId === wsId) {
-      if ($("#card-n")) $("#card-n").textContent = next;
+      showCount(next);
       renderFab();
       document.title = next ? `(${next}) Puzzle` : "Puzzle";
     }
@@ -668,7 +675,7 @@ function aiHtml() {
   const e = state.cards.get(state.wsId);
   const body = e ? '<div id="cards"></div>'
     : currentWs() && !currentWs().done && e === undefined ? loadingHtml()
-      : empty(t("ai.soon"), t("ai.soonHint"));
+      : idleArt() + empty(t("ai.soon"), t("ai.soonHint"));
   return `<header class="drh"><span>${logo(20)}</span><h2 id="dh" tabindex="-1">Puzzle AI</h2><button class="ib s" data-a="drw" data-v="" aria-label="${esc(t("ai.close"))}">${ic("x")}</button></header>
   ${e ? `<h3 class="cardh">${esc(t("ai.waiting"))} <span id="card-n">${e.count}</span></h3>` : ""}<div class="drb">${body}</div>`;
 }
@@ -677,21 +684,38 @@ function mountCards() {
   const wsId = state.wsId, e = state.cards.get(wsId), box = $("#cards");
   if (!e || !box) return;
   cardPanel = { wsId, view: PuzzleCards.mount(box, {
-    client: e.client, members: memberNames(wsId), toast,
+    client: e.client, members: memberNames(wsId), toast, art: idleArt(),
     onCount: (n) => {
       e.count = n;
-      if ($("#card-n")) $("#card-n").textContent = n;
+      showCount(n);
       renderFab();
     },
   }) };
 }
+
+function showCount(n) {
+  const el = $("#card-n");
+  if (!el || el.textContent === String(n)) return;
+  const up = n > Number(el.textContent);
+  el.textContent = n;
+  move(el, [{ opacity: 0, transform: `translateY(${up ? 70 : -70}%)` }, {}], { duration: 320 });
+}
+
+let fabSeen = {}; // 마지막으로 보여 준 대기 수. 늘었을 때만 버튼을 흔든다.
 
 function renderFab() {
   const fab = $("#fab"), on = state.drw === "ai", n = state.cards.get(state.wsId)?.count || 0;
   if (!fab) return;
   fab.setAttribute("aria-expanded", String(on));
   fab.setAttribute("aria-label", on ? t("ai.close") : n ? t("ai.openWaiting", { n }) : t("ai.open"));
-  fab.innerHTML = on ? ic("x") : logo(26) + badge(n);
+  // 안의 조각을 새로 그리면 움직임이 끊기므로, 처음 한 번만 만들고 뒤에는 숫자만 바꾼다.
+  if (!fab.firstChild) fab.innerHTML = `<span class="fab-p">${logo(26)}</span><span class="fab-x">${ic("x")}</span><span class="fab-n"></span>`;
+  const more = fabSeen.ws === state.wsId && n > fabSeen.n, slot = $(".fab-n", fab), html = badge(n);
+  fabSeen = { ws: state.wsId, n };
+  if (slot.innerHTML !== html) slot.innerHTML = html;
+  if (!more || on) return;
+  move($(".fab-p", fab), [{}, { transform: "rotate(-18deg) scale(1.1)" }, { transform: "rotate(13deg) scale(1.1)" }, { transform: "rotate(-6deg)" }, {}], { duration: 620, easing: "ease-in-out" });
+  move(slot.firstChild, [{ transform: "scale(.2)" }, {}], { duration: 420, easing: "cubic-bezier(.18, .9, .24, 1.12)" });
 }
 
 function renderTop() {
@@ -704,19 +728,31 @@ function renderTop() {
   if (focus) $(focus, el)?.focus();
 }
 
+let aiDrawn = ""; // AI 창에 마지막으로 그린 내용
+
 function renderDrawer() {
   const d = $("#drw");
   if (!d) return;
-  const draft = $("#dm-input")?.value, was = $("#dm-msgs")?.dataset.key;
-  d.className = "drw" + (state.drw === "ct" ? " ct" : "");
+  const draft = $("#dm-input")?.value, was = $("#dm-msgs")?.dataset.key, ct = state.drw === "ct";
+  // 닫을 때는 자리를 그대로 둔다. 연락처 창과 AI 창을 오갈 때는 이전 자리에서 미끄러지지 않고 새 자리에서 펼친다.
+  if (state.drw && d.classList.contains("ct") !== ct) {
+    $("#app").classList.remove("drw-open");
+    d.style.transition = "none";
+    d.classList.toggle("ct", ct);
+    d.getBoundingClientRect(); // 접힌 모습을 먼저 확정해야 펼치는 움직임이 보인다
+    d.style.transition = "";
+  }
   d.inert = !state.drw;
   // 카드를 고치는 중에 화면을 옮겨도 쓰던 내용이 남도록, 같은 워크스페이스면 다시 그리지 않는다.
-  const keepCards = state.drw === "ai" && cardPanel?.wsId === state.wsId && $("#cards", d);
-  if (state.drw && !keepCards) {
+  // 카드가 없는 AI 창도 내용이 같으면 그대로 둔다. 메뉴를 옮길 때마다 깜빡이지 않는다.
+  const html = ct ? contactsHtml() : state.drw ? aiHtml() : "";
+  const keep = state.drw === "ai" && ($("#cards", d) ? cardPanel?.wsId === state.wsId : html === aiDrawn);
+  if (state.drw && !keep) {
     cardPanel?.view.destroy();
     cardPanel = null;
-    d.innerHTML = state.drw === "ct" ? contactsHtml() : aiHtml();
-    if (state.drw === "ai") mountCards();
+    d.innerHTML = html;
+    aiDrawn = ct ? "" : html;
+    if (!ct) mountCards();
   }
   $("#app").classList.toggle("drw-open", !!state.drw);
   const key = $("#dm-msgs")?.dataset.key;
@@ -1018,7 +1054,6 @@ function renderView() {
   const scroll = $(".body", v)?.scrollTop || 0;
   v.innerHTML = VIEWS[state.view]();
   v.dataset.for = state.view + state.wsId;
-  $("#app").classList.toggle("vchat", state.view === "chat" && !!currentWs() && !currentWs().done);
   if (same) {
     keep.forEach(([id, value]) => { const i = $("#" + id, v); if (i) i.value = value; });
     if ($(".body", v)) $(".body", v).scrollTop = scroll;
@@ -1136,7 +1171,7 @@ const ACTIONS = {
   boot,
   go: (v) => go(v),
   login: () => loginPrompt(),
-  openai() { hideCardBanner(); if (state.drw !== "ai") ACT.drw("ai"); },
+  openai() { hideCardBanner(); if (state.drw !== "ai") ACTIONS.drw("ai"); },
   close: closeModal,
   recon: () => connectHub(),
   reload: (v) => loadThread(v),
@@ -1153,6 +1188,10 @@ const ACTIONS = {
     if (state.drw) {
       $("#dh").focus();
       if (state.drw === "ct") loadContacts();
+      else {
+        move($("#drw .drh svg"), [{ transform: "rotate(-120deg) scale(.3)" }, {}], { duration: 560, delay: 120, fill: "backwards", easing: "cubic-bezier(.18, .9, .24, 1.12)" });
+        cardPanel?.view.enter();
+      }
       openThreads().filter((k) => k.startsWith("dm:")).forEach((k) => { state.unread.delete(k); loadThread(k); });
       renderTop();
     } else (was === "ct" ? $(".ctb") : $("#fab"))?.focus();
