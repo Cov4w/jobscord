@@ -70,13 +70,29 @@ class AmbientServer(HTTPServer):
         self._stop.set()
         super().server_close()
 
+    @staticmethod
+    def _has_chat_event(batch, incoming):
+        uid = incoming["events"][0]["uttr_id"]
+        return any(e["uttr_id"] == uid for e in batch["events"])
+
+    @staticmethod
+    def _merge_chat(batch, incoming):
+        events = {e["uttr_id"]: e for e in batch["events"] + incoming["events"]}
+        batch["events"] = sorted(events.values(), key=lambda e: e["seq"])
+        batch["recent_context"] = [r for r in incoming["recent_context"] if r["uttr_id"] not in events]
+
     def dispatch(self, events):
         first = events[0]
         ws = first["workspace_id"]
         key = ws, tuple(e["uttr_id"] for e in events)
-        payload = dict(events=events, recent_context=self.store.get_l1(ws, first.get("meeting_id")),
-                       top15=[], identity_slots=[], timezone="UTC")
-        if not self.queue.enqueue("P1", payload, key):
+        meeting = first.get("meeting_id")
+        chat = not meeting and first.get("source_type", "chat") == "chat"
+        context = self.store.get_l1(ws, meeting, chat_only=chat)
+        if chat:
+            context = [r for r in context if r["uttr_id"] not in key[1]]
+        payload = dict(events=events, recent_context=context, top15=[], identity_slots=[], timezone="UTC")
+        if not self.queue.enqueue("P1", payload, key, coalesce_key=("chat", ws) if chat else None,
+                                  merge_fn=self._merge_chat, has_uttr_fn=self._has_chat_event):
             raise Busy
 
     def flush(self, ws, meeting):

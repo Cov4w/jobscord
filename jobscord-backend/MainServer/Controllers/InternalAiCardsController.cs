@@ -41,7 +41,8 @@ public sealed class InternalAiCardsController(
     }
 
     [HttpGet("pending")]
-    public async Task<IActionResult> Pending([FromQuery] Guid workspace_id, CancellationToken ct)
+    public async Task<IActionResult> Pending([FromQuery] Guid workspace_id, CancellationToken ct,
+                                              [FromQuery] string? source_type = null)
     {
         if (!IsAuthorized(out _)) return Unauthorized();
         if (workspace_id == Guid.Empty) return BadRequest();
@@ -58,11 +59,16 @@ public sealed class InternalAiCardsController(
             FROM approval_cards
             WHERE workspace_id = @workspaceId
               AND status = 'pending'
+              AND (@sourceType::text IS NULL OR source_type = @sourceType)
               AND created_at >= now() - interval '10 minutes'
             ORDER BY created_at DESC
             LIMIT 10
             """;
-        var rows = await conn.QueryAsync<string>(new CommandDefinition(sql, new { workspaceId = workspace_id }, cancellationToken: ct));
+        var rows = await conn.QueryAsync<string>(new CommandDefinition(sql, new
+        {
+            workspaceId = workspace_id,
+            sourceType = source_type is "chat" or "voice" ? source_type : null
+        }, cancellationToken: ct));
         var parsed = rows.Select(r => JsonSerializer.Deserialize<JsonElement>(r)).ToList();
         return Ok(parsed);
     }
@@ -116,6 +122,7 @@ public sealed class InternalAiCardsController(
             WHERE id = @mergeCardId
               AND workspace_id = @workspaceId
               AND status = 'pending'
+              AND source_type = @sourceType
               AND version = @expectedVersion
             RETURNING id
             """;
@@ -143,6 +150,7 @@ public sealed class InternalAiCardsController(
                 {
                     mergeCardId = mergeId,
                     workspaceId = batch.workspace_id,
+                    sourceType = card.source_type,
                     expectedVersion = expectedVer,
                     formJson,
                     sourceIds = card.source_ids.GetRawText(),
