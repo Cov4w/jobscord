@@ -623,7 +623,8 @@ function showCardBanner(ev) {
   clearTimeout(cardPopTimer);
   const detail = ev?.title ? `${t("ai.popTitle")} · ${ev.title}` : t("ai.newCard");
   w.innerHTML = `<button type="button" class="card-pop" data-a="openai"><span class="card-pop-dot" aria-hidden="true"></span><span class="card-pop-txt"><b>${esc(t("ai.popTitle"))}</b><span>${esc(ev?.title || t("ai.newCard"))}</span></span><span class="card-pop-go">${esc(t("ai.popOpen"))}</span></button>`;
-  announce(detail);
+  const live = $("#live");
+  if (live) live.textContent = detail;
   cardPopTimer = setTimeout(hideCardBanner, 7000);
 }
 
