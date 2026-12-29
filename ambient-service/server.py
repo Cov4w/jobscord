@@ -44,6 +44,7 @@ class AmbientServer(HTTPServer):
         self.batch = os.getenv("VOICE_GATE_MODE", "A") == "A+D"
         self.retry = set()
         self.resume = {}
+        self.open_pending_until = {}
         self._stop = threading.Event()
 
     def process_one(self):
@@ -110,11 +111,14 @@ class AmbientServer(HTTPServer):
             if voice and self.batch:
                 self.buffer.add(data)
             else:
-                sent, score = self.gate.should_dispatch(data["raw_text"])
+                ws = data["workspace_id"]
+                has_open = self.open_pending_until.get(ws, 0.0) > time.monotonic()
+                sent, score = self.gate.should_dispatch(data["raw_text"], has_open_pending=has_open)
                 if sent:
                     self.retry.add(key)
                     self.dispatch([data])
                     self.retry.discard(key)
+                    self.open_pending_until[ws] = time.monotonic() + 600.0
         return dict(stored=True, dispatched=sent, m5_score=score, priority="P1" if sent else None)
 
     def question(self, data, headers):
