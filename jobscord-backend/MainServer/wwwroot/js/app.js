@@ -22,7 +22,7 @@ const state = {
   invites: new Map(),     // wsId -> 이 화면에서 만든 마지막 초대 링크
   unread: new Map(),      // "ws:<id>" | "dm:<id>" -> 개수
   threads: new Map(),     // "ws:<id>" | "dm:<id>" -> { list, loading, error, missedAfter }
-  repos: null,
+  activities: null,
   view: "workspaces",
   arg: "",
   wsId: null,
@@ -34,7 +34,6 @@ const state = {
   cntTarget: null,        // 연락처 창에서 초대·삭제·차단하려고 고른 사람
   cntPmWs: [],            // 내가 PM인 워크스페이스 (연락처 초대용)
   lib: "docs",
-  repoFilter: "",
   joinReq: null,          // { id, kind: "join" | "link" }
   newLink: "",
   cards: new Map(),       // wsId -> { client, count } | null(카드 API 없음)
@@ -103,7 +102,8 @@ function fail(id, text) {
 
 // 화면에 문구가 있는 서버 오류 코드
 const ERROR_CODES = ["SOLE_PM", "SINGLE_PM_REQUIRED", "WORKSPACE_COMPLETED", "WORKSPACE_NOT_COMPLETED", "DIRECT_JOIN_DISABLED", "KEY_CONFLICT",
-  "NOT_CONTACT", "ALREADY_MEMBER", "INVALID_EMAIL", "MESSAGE_TOO_LONG", "INVITATION_NOT_PENDING"];
+  "NOT_CONTACT", "ALREADY_MEMBER", "INVALID_EMAIL", "MESSAGE_TOO_LONG", "INVITATION_NOT_PENDING",
+  "GITHUB_URL", "GITHUB_TOKEN", "GITHUB_ACCESS"];
 
 class ApiError extends Error {
   constructor(status, code, message) {
@@ -869,28 +869,49 @@ function vChat() {
   </section></div>`;
 }
 
-function reposHtml() {
-  if (githubState() !== "ok") return empty(t(githubState() === "again" ? "repos.again" : "repos.none"), t("repos.noneHint"), `<a class="btn sm" href="#settings">${esc(t("repos.connect"))}</a>`);
-  const r = state.repos;
-  if (!r) return loadingHtml();
-  if (r.error) return empty(t("repos.loadFail"), r.error, `<button class="btn ln sm" data-a="repos">${esc(t("common.retry"))}</button>`);
-  const q = state.repoFilter.trim().toLowerCase(), list = r.repos.filter((x) => x.full_name.toLowerCase().includes(q));
-  if (!list.length) return q ? empty(t("repos.noResult"), t("repos.noResultHint")) : empty(t("repos.empty"), t("repos.emptyHint"));
-  return `<div class="gh-repos" style="margin-top:0">${list.map((x) => `<a class="repo-card" href="${esc(x.html_url)}" target="_blank" rel="noopener"><span class="repo-name" title="${esc(x.full_name)}">${esc(x.full_name)}</span><span class="repo-desc">${esc(x.description || t("repos.noDesc"))}</span><span class="repo-meta"><span class="pill">${esc(t(x.private ? "repos.private" : "repos.public"))}</span>${x.language ? `<span>${esc(x.language)}</span>` : ""}<span>${esc(t("repos.updated", { date: PuzzleI18n.date(new Date(x.updated_at)) }))}</span></span></a>`).join("")}</div>`;
+function activitiesHtml(feed) {
+  if (!feed || feed.loading) return loadingHtml();
+  if (feed.error) return empty(t("lib.loadFail"), feed.error, `<button class="btn ln sm" data-a="activities">${esc(t("common.retry"))}</button>`);
+  if (!feed.repository) return empty(t("lib.noRepo"), t("lib.noRepoHint"), `<a class="btn sm" href="#manage">${esc(t("manage.repo"))}</a>`);
+  if (!feed.items.length) return empty(t("lib.empty"), t("lib.emptyHint"));
+  return `<div class="stack">${feed.items.map((item) => `
+    <a class="repo-card" href="${esc(item.url)}" target="_blank" rel="noopener">
+      <span class="row gap"><span class="pill">${esc(t("lib." + item.type))}</span><code>${esc(item.ref)}</code>
+        <span class="repo-name" title="${esc(item.title)}">${esc(item.title)}</span></span>
+      <span class="repo-meta">${esc(item.author || t("lib.unknown"))}
+        <span class="pill" style="overflow-wrap:anywhere">${esc(item.branch || t("lib.defaultBranch"))}</span>
+        <time datetime="${esc(item.occurredAt)}">${esc(PuzzleI18n.date(new Date(item.occurredAt)))}</time></span>
+      <span class="sr">${esc(t("common.newTab"))}</span>
+    </a>`).join("")}</div>`;
 }
 
-const vLibrary = () => doneNote() + head(t("nav.library")) + `<div class="body"><div class="row gap" style="gap:12px">
-  <div class="seg" role="group" aria-label="${esc(t("lib.kind"))}">${["docs", "github", "files"].map((k) => `<button data-a="lib" data-v="${k}" aria-pressed="${state.lib === k}">${esc(t("lib." + k))}</button>`).join("")}</div></div>
-  <div id="lib">${state.lib === "docs" ? empty(t("lib.docsSoon"), t("lib.docsSoonHint")) : state.lib === "github" ? empty(t("lib.githubSoon"), t("lib.githubSoonHint")) : empty(t("lib.filesSoon"), t("lib.filesSoonHint"))}</div></div>`;
+function vLibrary() {
+  if (!currentWs()) return vChat();
+  const github = state.lib === "github", feed = state.activities;
+  const controls = github ? `<select id="lib-branch" class="inp" style="width:auto;max-width:100%" aria-label="${esc(t("lib.branch"))}">
+    <option value="">${esc(t("lib.allBranches"))}</option>
+    ${(feed?.branches || []).map((b) => `<option value="${esc(b)}"${feed.branch === b ? " selected" : ""}>${esc(b)}</option>`).join("")}
+    </select><button class="btn ln sm" data-a="activities" ${feed?.loading ? "disabled" : ""}>${esc(t("lib.refresh"))}</button>` : "";
+  return doneNote() + head(t("nav.library")) + `<div class="body"><div class="row gap" style="gap:12px;flex-wrap:wrap">
+    <div class="seg" role="group" aria-label="${esc(t("lib.kind"))}">${["docs", "github", "files"].map((k) => `<button data-a="lib" data-v="${k}" aria-pressed="${state.lib === k}">${esc(t("lib." + k))}</button>`).join("")}</div>
+    ${controls}</div>
+    <div id="lib" aria-live="polite" style="margin-top:14px">${github ? activitiesHtml(feed) : empty(t("lib." + state.lib + "Soon"), t("lib." + state.lib + "SoonHint"))}</div></div>`;
+}
 
-async function loadRepos() {
-  if (githubState() !== "ok") return;
-  if (!state.repos || state.repos.error) {
-    state.repos = null;
-    if ($("#lib")) $("#lib").innerHTML = reposHtml();
-    try { state.repos = await api("/api/github/repos"); } catch (err) { state.repos = { error: err.message }; }
+async function loadActivities(branch = "") {
+  const ws = currentWs();
+  if (!ws) return;
+  const feed = { branch, branches: state.activities?.branches || [], loading: true };
+  state.activities = feed;
+  renderView();
+  try {
+    const query = branch ? "?branch=" + encodeURIComponent(branch) : "";
+    Object.assign(feed, await api(`/api/workspaces/${ws.id}/github/activities${query}`));
+  } catch (err) {
+    feed.error = err.message;
   }
-  if (state.view === "library" && state.lib === "repos") $("#lib").innerHTML = reposHtml();
+  feed.loading = false;
+  if (state.activities === feed && state.view === "library" && state.lib === "github") renderView();
 }
 
 // 워크스페이스 AI 제공자 (FN-042, SET-01). PM만 정한다. 개발 중에는 로컬 AI만 쓰고 외부 AI로 자동으로 바꾸지 않는다.
@@ -1027,6 +1048,7 @@ function route() {
       state.newLink = "";
     }
   }
+  state.activities = null;
   render();
   $("h1")?.focus({ preventScroll: true });
   if (state.screen !== "app") return;
@@ -1037,7 +1059,7 @@ function route() {
     renderTop();
     loadThread("ws:" + state.wsId);
   }
-  if (state.view === "library" && state.lib === "repos") loadRepos();
+  if (state.view === "library" && state.lib === "github") loadActivities();
 }
 
 const go = (h) => { if (location.hash === "#" + h) route(); else location.hash = h; };
@@ -1120,7 +1142,7 @@ const ACTIONS = {
   reload: (v) => loadThread(v),
   settings: () => loadSettings(),
   wsinfo: () => loadWsInfo(state.wsId),
-  repos: () => loadRepos(),
+  activities: () => loadActivities(state.activities?.branch),
   ws: (v) => enterWs(v),
   wsm() { state.wsm = !state.wsm; renderTop(); },
   drw(v) {
@@ -1211,7 +1233,11 @@ const ACTIONS = {
     blocksModal(await api("/api/me/blocks"));
   }),
   dm: (v) => openDm(v),
-  lib(v) { state.lib = v; renderView(); },
+  lib(v) {
+    state.lib = v;
+    if (v === "github") loadActivities(state.activities?.branch);
+    else renderView();
+  },
   async copy(v) {
     const input = $("#" + v);
     try {
@@ -1271,7 +1297,7 @@ const ACTIONS = {
   "unlink-ok": (v, b) => busy(b, async () => {
     await api("/api/me/github", { method: "DELETE" });
     state.github = { connected: false, username: null };
-    state.repos = null;
+    state.activities = null;
     renderTop();
     renderView();
     closeModal();
@@ -1406,10 +1432,10 @@ document.addEventListener("input", (e) => {
     const err = $("#" + e.target.id + "-e");
     if (err) err.textContent = "";
   }
-  if (e.target.id === "repo-q") {
-    state.repoFilter = e.target.value;
-    $("#lib").innerHTML = reposHtml();
-  }
+});
+
+document.addEventListener("change", (e) => {
+  if (e.target.id === "lib-branch") loadActivities(e.target.value);
 });
 
 document.addEventListener("keydown", (e) => {
