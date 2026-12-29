@@ -108,6 +108,8 @@ PuzzleLang.ko = {
   "ai.soonHint": "대화에서 일정과 할 일을 찾아 승인 카드로 정리하는 기능을 만들고 있습니다.",
   "ai.waiting": "승인 대기",
   "ai.newCard": "새 AI 승인 카드가 도착했습니다.",
+  "ai.popTitle": "새 AI 승인 카드",
+  "ai.popOpen": "확인",
   "ai.close": "AI 창 닫기",
   "ai.open": "AI 창 열기",
   "ai.openWaiting": "AI 창 열기, 승인 대기 {n}개",

@@ -108,6 +108,8 @@ PuzzleLang.en = {
   "ai.soonHint": "We're building a feature that finds schedules and to-dos in conversations and turns them into approval cards.",
   "ai.waiting": "Awaiting approval",
   "ai.newCard": "A new AI approval card arrived.",
+  "ai.popTitle": "New AI card",
+  "ai.popOpen": "View",
   "ai.close": "Close AI panel",
   "ai.open": "Open AI panel",
   "ai.openWaiting": "Open AI panel, {n} awaiting approval",
