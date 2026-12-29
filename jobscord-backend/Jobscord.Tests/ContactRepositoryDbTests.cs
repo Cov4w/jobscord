@@ -129,9 +129,14 @@ public sealed class ContactRepositoryDbTests : IAsyncLifetime
 
         Assert.Equal("nobody@x.com", Assert.Single(await repo.SentAsync(a, default)).email);
 
-        // 나중에 그 이메일로 가입하면 받은 요청이 보인다
+        // FN-005: 가입 회원에게만 발송하므로, 나중에 그 이메일로 가입해도 전달되지 않는다
         var later = await User("nobody@x.com", "나중");
-        Assert.Equal(a, Assert.Single(await repo.ReceivedAsync(later, default)).user_id);
+        Assert.Empty(await repo.ReceivedAsync(later, default));
+
+        // 가입한 뒤 다시 보내면 그때 발송된다(같은 요청 한 건으로 갱신)
+        await repo.SendRequestAsync(a, "nobody@x.com", "다시", default);
+        Assert.Equal("다시", Assert.Single(await repo.ReceivedAsync(later, default)).message);
+        Assert.Single(await repo.SentAsync(a, default));
     }
 
     [Fact]
@@ -203,7 +208,7 @@ public sealed class ContactRepositoryDbTests : IAsyncLifetime
         Assert.Empty(await repo.ContactsAsync(a, default));
         Assert.Empty(await repo.ContactsAsync(b, default));
 
-        // 차단당한 사람이 다시 요청해도 받은 목록에 안 보이고, 보낸 사람에게는 그냥 대기 중으로 보인다
+        // FN-005: 차단 관계면 발송하지 않는다. 보낸 사람에게는 그냥 대기 중으로 보인다
         await repo.SendRequestAsync(a, "b@x.com", null, default);
         Assert.Empty(await repo.ReceivedAsync(b, default));
         Assert.Contains(await repo.SentAsync(a, default), r => r.status == "pending");
@@ -212,7 +217,7 @@ public sealed class ContactRepositoryDbTests : IAsyncLifetime
 
         await repo.UnblockAsync(b, a, default);
         Assert.False(await repo.IsBlockedAsync(b, a, default));
-        Assert.Single(await repo.ReceivedAsync(b, default)); // 해제하면 대기 중인 요청이 다시 보인다
+        Assert.Empty(await repo.ReceivedAsync(b, default)); // FN-007: 차단만 풀린다. 막혔던 요청은 전달되지 않는다
     }
 
     [Fact]

@@ -4,7 +4,7 @@ using Npgsql;
 
 namespace MainServer.Repositories;
 
-// WBS 4.4 연락처. 테이블: Sql/004_contacts.sql
+// WBS 4.4 연락처. 테이블: Sql/004_contacts.sql, 005_contact_requests_members_only.sql
 public sealed class ContactRepository(NpgsqlDataSource source) : IContactRepository
 {
     // 어느 한쪽이라도 차단했으면 서로 보이지 않는다.
@@ -30,7 +30,7 @@ public sealed class ContactRepository(NpgsqlDataSource source) : IContactReposit
             SELECT r.id FROM contact_requests r
             JOIN users me ON me.id = @senderId AND me.deleted_at IS NULL
             JOIN users s ON s.id = r.sender_id AND s.deleted_at IS NULL
-            WHERE r.status = 'pending' AND lower(r.recipient_email) = lower(me.email)
+            WHERE r.status = 'pending' AND r.recipient_id = me.id
               AND lower(s.email) = lower(@email) AND s.id <> me.id AND NOT {Blocked("me.id", "s.id")}
             LIMIT 1
             """));
@@ -40,15 +40,20 @@ public sealed class ContactRepository(NpgsqlDataSource source) : IContactReposit
         }
         else
         {
-            await conn.ExecuteAsync(Cmd("""
-                INSERT INTO contact_requests (sender_id, recipient_email, message)
-                SELECT me.id, @email, @message FROM users me
+            // FN-005: 가입한 회원에게만 발송한다(recipient_id). 미가입 주소와 차단 관계는 발송하지 않고
+            // 보낸 사람의 목록에만 남겨, 어느 경우든 응답과 보낸 요청 목록이 같아 가입 여부가 드러나지 않는다.
+            await conn.ExecuteAsync(Cmd($"""
+                INSERT INTO contact_requests (sender_id, recipient_email, recipient_id, message)
+                SELECT me.id, @email, CASE WHEN NOT {Blocked("me.id", "r.id")} THEN r.id END, @message
+                FROM users me
+                LEFT JOIN users r ON lower(r.email) = lower(@email) AND r.deleted_at IS NULL
                 WHERE me.id = @senderId AND me.deleted_at IS NULL
                   AND lower(COALESCE(me.email, '')) <> lower(@email)
                   AND NOT EXISTS (SELECT FROM contacts c JOIN users u ON u.id = c.contact_id
                                   WHERE c.user_id = me.id AND lower(u.email) = lower(@email))
+                LIMIT 1
                 ON CONFLICT (sender_id, lower(recipient_email)) WHERE status = 'pending'
-                DO UPDATE SET message = EXCLUDED.message, created_at = now()
+                DO UPDATE SET message = EXCLUDED.message, recipient_id = EXCLUDED.recipient_id, created_at = now()
                 """));
         }
         if (tx is not null) await tx.CommitAsync(ct);
@@ -63,7 +68,7 @@ public sealed class ContactRepository(NpgsqlDataSource source) : IContactReposit
             FROM contact_requests r
             JOIN users me ON me.id = @userId AND me.deleted_at IS NULL
             JOIN users u ON u.id = r.sender_id AND u.deleted_at IS NULL
-            WHERE r.status = 'pending' AND lower(r.recipient_email) = lower(me.email) AND u.id <> me.id
+            WHERE r.status = 'pending' AND r.recipient_id = me.id AND u.id <> me.id
               AND NOT {Blocked("me.id", "u.id")}
               AND NOT EXISTS (SELECT FROM contacts c WHERE c.user_id = me.id AND c.contact_id = u.id)
             ORDER BY r.created_at DESC
@@ -95,10 +100,10 @@ public sealed class ContactRepository(NpgsqlDataSource source) : IContactReposit
                 UPDATE contact_requests r SET status = 'accepted', responded_at = now()
                 FROM users me, users s
                 WHERE r.id = @requestId AND r.status = 'pending'
-                  AND me.id = @userId AND me.deleted_at IS NULL AND lower(r.recipient_email) = lower(me.email)
+                  AND me.id = @userId AND me.deleted_at IS NULL AND r.recipient_id = me.id
                   AND s.id = r.sender_id AND s.deleted_at IS NULL AND s.id <> me.id
                   AND NOT {Blocked("me.id", "s.id")}
-                RETURNING r.sender_id, s.email AS sender_email
+                RETURNING r.sender_id
             ), mutual AS (
                 INSERT INTO contacts (user_id, contact_id)
                 SELECT @userId, sender_id FROM accepted UNION ALL SELECT sender_id, @userId FROM accepted
@@ -106,7 +111,7 @@ public sealed class ContactRepository(NpgsqlDataSource source) : IContactReposit
             ), reverse AS (
                 UPDATE contact_requests r SET status = 'accepted', responded_at = now()
                 FROM accepted a
-                WHERE r.sender_id = @userId AND r.status = 'pending' AND lower(r.recipient_email) = lower(a.sender_email)
+                WHERE r.sender_id = @userId AND r.status = 'pending' AND r.recipient_id = a.sender_id
             )
             SELECT count(*) FROM accepted
             """, new { userId, requestId }, tx, cancellationToken: ct)) == 1;
@@ -118,7 +123,7 @@ public sealed class ContactRepository(NpgsqlDataSource source) : IContactReposit
             UPDATE contact_requests r SET status = 'rejected', responded_at = now()
             FROM users me
             WHERE r.id = @requestId AND r.status = 'pending'
-              AND me.id = @userId AND me.deleted_at IS NULL AND lower(r.recipient_email) = lower(me.email)
+              AND me.id = @userId AND me.deleted_at IS NULL AND r.recipient_id = me.id
             """, new { userId, requestId }, cancellationToken: ct)) == 1;
     }
 
