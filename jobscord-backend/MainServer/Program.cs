@@ -205,6 +205,13 @@ builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();
 var app = builder.Build();
 _ = app.Services.GetRequiredService<ITokenCipher>();
 
+if (builder.Configuration.GetValue("Database:AutoMigrate", true))
+{
+    await SqlMigrationRunner.ApplyAsync(
+        app.Services.GetRequiredService<Npgsql.NpgsqlDataSource>(),
+        app.Logger);
+}
+
 var forwardedHeadersOptions = new ForwardedHeadersOptions
 {
     ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto
