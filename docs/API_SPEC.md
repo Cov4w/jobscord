@@ -147,7 +147,7 @@ RETURNING invite_id, meeting_id;
 |[구현 완료]|POST C/reject|검토자 {expected_version, reason?} → rejected 카드, 실행 없음|
 |[구현 완료]|POST C/retry|검토자 {expected_version, event_id} → 202 실패 단계 재개. 응답은 승인과 같음. 외부 실행 결과를 알 수 없으면 409 UNKNOWN_RESULT|
 |[v1.6.0 구현 예정]|POST C/consent|현재 회차 대상자 {decision: "agree" \| "reject", version} → {card_id, consent_round, status, version}. 권한 없음 403, 이전 버전·회차 409|
-|[v1.6.0 구현 예정]|GET W/ai/active-jobs|→ {job_id, workspace_id, kind, phase, seq}[]|
+|[구현 완료]|GET W/ai/active-jobs|→ {job_id, workspace_id, kind, phase, seq}[]. Ambient 미설정·장애 시 200 [] (NFR-13)|
 |[v1.5.1 구현 예정]|GET M/minutes|→ {title, body, version, status}|
 |[v1.5.1 구현 예정]|PATCH M/minutes|검토자 {expected_version, body} → 갱신 회의록|
 |[v1.5.1 구현 예정]|POST M/minutes/approve|PM {expected_version} → 최종 승인 {status, audio_deleted_at}|
@@ -239,7 +239,7 @@ RETURNING invite_id, meeting_id;
 |[v1.5.3 구현 예정]|GET W/resources/{resourceId}/download|멤버 → 파일 스트림|
 |[v1.5.3 구현 예정]|POST W/translations|{items:[{type, id}], language} → {items:[{type, id, text, status}]}. type은 FN-041의 대상(워크스페이스 채팅 메시지, 승인 카드, AI 답변, 회의록·대화 요약, 알림, 일정, Todo, 목표)이다. 원문·언어별 캐시 재사용|
 
-**세 문서에서 근거를 확인할 항목** 요구사항 정의서, 기능 명세서, WBS에 없거나 다르다. 임의로 고치지 않고 모아 두었다. 팀이 정하면 원문을 먼저 고친 뒤 이 문서에 반영한다. ERD는 테이블 및 관계 설계 명세서 v1.5.4다.
+**세 문서에서 근거를 확인할 항목** 요구사항 정의서, 기능 명세서, WBS에 없거나 다르다. 임의로 고치지 않고 모아 두었다. 팀이 정하면 원문을 먼저 고친 뒤 이 문서에 반영한다. ERD는 v1.6.0(TASK-0081 반영 완료) 기준이며 아래 상태 대조표는 v1.5.4 시절 기록을 유지한다.
 
 |항목|상태|확인할 것|
 |---|---|---|
@@ -357,7 +357,7 @@ RETURNING invite_id, meeting_id;
 |[v1.6.0 구현 예정]|수신 TranslationUpdated(meeting_id, uttr_id, seq, target_lang, translated_text, source_version)|§5 선호 언어 한 줄 갱신|
 |[v1.5.1 구현 예정]|수신 TranscriptUpserted(VoiceUtteranceEvent)|회의 그룹에 §5 병합 결과 전파, 같은 키 자막 교체|
 |[v1.5.1 구현 예정]|수신 MeetingStateChanged(meeting_id, state, last_uttr_seq?)|경계 고정 후에만 seq 제공|
-|[v1.6.0 구현 예정]|수신 AnalysisChanged(job_id, workspace_id, kind, phase, seq)|작업 상태 변경|
+|[구현 완료]|수신 AnalysisChanged(job_id, workspace_id, kind, phase, seq)|작업 상태 변경. qa는 질문자 본인, minutes·approval_card는 워크스페이스 그룹(채팅 허브)|
 |[v1.6.0 구현 예정]|수신 ApprovalCardConsentRequested(card_id, consent_round, version)|동의 대상자에게 요청|
 |[v1.6.0 구현 예정]|수신 ApprovalCardConsentUpdated(card_id, consent_round, version, status)|제안자·대상자에게 투표 결과 갱신|
 |[v1.6.0 구현 예정]|수신 NotificationCreated(notification)|§3 설정을 통과한 수신자 본인|
@@ -392,6 +392,8 @@ RETURNING invite_id, meeting_id;
 |[구현 완료]|Ambient → MainServer POST /internal/ai-cards|ApprovalCard[] → 신규 INSERT 또는 merge_card_id+expected_version+source_type 조건부 UPDATE ({inserted, merged})|
 |[구현 완료]|MainServer → RtcServer POST /internal/events/ai-cards|워크스페이스 그룹에 ReceiveAiCardCreated SignalR 즉시 푸시|
 |[구현 완료]|MainServer → RtcServer POST /internal/events/pm-changed|{workspace_id, user_id} → 202, 워크스페이스 그룹에 PmChanged SignalR 푸시|
+|[구현 완료]|MainServer → Ambient GET /internal/ai/active-jobs?workspace_id=&viewer_id=|활성 작업 목록 조회 (qa는 viewer_id 본인 한정, TTL 만료 제외)|
+|[구현 완료]|Ambient → RtcServer POST /internal/events/analysis-changed|{job_id, workspace_id, kind, phase, seq, viewer_id?} → 202, qa는 질문자 개인·그 외는 워크스페이스 그룹에 AnalysisChanged SignalR 푸시|
 |[구현 완료]|Ambient → PC2 POST /v1/chat/completions|OpenAI 호환 Stateless 추론 (thinking=true 유지, PC2 전용 45초 타임아웃)|
 
 ```json
