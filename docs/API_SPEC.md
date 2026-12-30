@@ -257,7 +257,7 @@ RETURNING invite_id, meeting_id;
 |승인 카드|draft, reconciling, pending, awaiting_consent, approved, rejected, executed|`approval_cards.status` draft, reconciling, pending, awaiting_consent, approved, rejected, executed. awaiting_consent는 동의 대기 상태이며 SQL 009는 `proposer_id`와 `consent_round`(기본 1)를 추가한다|
 |외부 실행|queued, executed, failed, unknown_result. 일정 동기화는 synced, pending, failed, not_connected|`external_sync_jobs.status` 기본값 queued(SQL 003), 실행 결과 executed, failed, unknown_result|
 |할 일|open, completion_pending, done|`todos.status` TODO, PENDING_APPROVAL, DONE|
-|초대|valid, expired, revoked, used|`workspace_invites.status` ACTIVE, EXPIRED, CANCELLED|
+|초대|valid, expired, revoked, used|`workspace_invites`는 `expires_at`, `revoked_at`으로 계산 (`status` 컬럼은 SQL 008에서 삭제됨)|
 |회의|active, ended|`meetings.status` IN_PROGRESS, CLOSING, ENDED, APPROVED|
 |자료 종류|minutes, summary, file|`documents.doc_type` MEETING_NOTE, CHAT_SUMMARY. 파일은 `shared_files`|
 
@@ -343,7 +343,7 @@ RETURNING invite_id, meeting_id;
 |[v1.6.0 구현 예정]|수신 TranslationUpdated(meeting_id, uttr_id, seq, target_lang, translated_text, source_version)|§5 선호 언어 한 줄 갱신|
 |[v1.5.1 구현 예정]|수신 TranscriptUpserted(VoiceUtteranceEvent)|회의 그룹에 §5 병합 결과 전파, 같은 키 자막 교체|
 |[v1.5.1 구현 예정]|수신 MeetingStateChanged(meeting_id, state, last_uttr_seq?)|경계 고정 후에만 seq 제공|
-|[구현 완료]|수신 AnalysisChanged(job_id, workspace_id, kind, phase, seq)|작업 상태 변경. qa는 질문자 본인, minutes·approval_card는 워크스페이스 그룹(채팅 허브)|
+|[구현 완료]|수신 AnalysisChanged({job_id, workspace_id, kind, phase, seq})|단일 JSON 객체 1개로 전송. 작업 상태 변경. qa는 질문자 본인, minutes·approval_card는 워크스페이스 그룹(채팅 허브)|
 |[v1.6.0 구현 예정]|수신 ApprovalCardConsentRequested(card_id, consent_round, version)|동의 대상자에게 요청|
 |[v1.6.0 구현 예정]|수신 ApprovalCardConsentUpdated(card_id, consent_round, version, status, agreed_count, total_count)|제안자·대상자에게 현재 회차 동의 인원과 전체 대상 인원(각각 정수)을 전달해 “2/3 동의”로 표시|
 |[v1.6.0 구현 예정]|수신 NotificationCreated(notification)|§3 설정을 통과한 수신자 본인|
