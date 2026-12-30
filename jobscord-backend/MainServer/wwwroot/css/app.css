@@ -523,7 +523,7 @@ select.inp {
 .cen .panel { padding: 32px; }
 .cen h1 { margin: 14px 0 8px; font-size: 25px; line-height: 1.35; letter-spacing: -.02em; }
 
-/* 오른쪽 창 (연락처, AI) */
+/* 오른쪽 창 (팀원, AI) */
 .app.drw-open .drw { transition: transform .18s, opacity .18s; } /* 열자마자 초점을 받을 수 있게 visibility는 바로 바꾼다 */
 .drw.ct { top: 68px; height: min(660px, calc(100% - 170px)); transform-origin: top right; }
 /* AI 창은 AI 버튼에서 둥글게 펼쳐지고, 닫으면 버튼으로 다시 들어간다 */
@@ -611,13 +611,6 @@ textarea.inp { padding: 10px 14px; min-height: 78px; resize: vertical; line-heig
   .ac .acts .btn:first-child { flex-basis: 100%; }
 }
 .cardh { margin: 0; padding: 12px 16px; font-size: 15px; border-bottom: 1px solid var(--line2); }
-
-/* 연락처 창 (WBS 7.7) */
-.cttools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding-bottom: 8px; }
-.cth { margin: 14px 0 4px; font-size: 13px; font-weight: 600; color: var(--ink2); }
-.drb .li .btn + .btn { margin-left: -4px; }
-.mlist { display: grid; gap: 2px; max-height: 50vh; overflow: auto; }
-.modal .stack .btn { width: 100%; justify-content: center; }
 
 /* AI 카드 실시간 푸시 알림 배너 (WBS 5.5) */
 .card-pop {

@@ -28,11 +28,7 @@ const state = {
   wsId: null,
   dmId: null,
   wsm: false,
-  drw: "",                // "" | ct(연락처) | ai
-  ctTab: "list",          // list | dm | inbox
-  cnt: null,              // 연락처 {off, contacts, requests, invitations} (WBS 4.4·7.7)
-  cntTarget: null,        // 연락처 창에서 초대·삭제·차단하려고 고른 사람
-  cntPmWs: [],            // 내가 PM인 워크스페이스 (연락처 초대용)
+  drw: "",                // "" | ct(팀원과 1:1 메시지) | ai
   lib: "docs",
   joinReq: null,          // { id, kind: "join" | "link" }
   newLink: "",
@@ -108,7 +104,7 @@ function fail(id, text) {
 
 // 화면에 문구가 있는 서버 오류 코드
 const ERROR_CODES = ["SOLE_PM", "SINGLE_PM_REQUIRED", "WORKSPACE_COMPLETED", "WORKSPACE_NOT_COMPLETED", "DIRECT_JOIN_DISABLED", "KEY_CONFLICT",
-  "NOT_CONTACT", "ALREADY_MEMBER", "INVALID_EMAIL", "MESSAGE_TOO_LONG", "INVITATION_NOT_PENDING",
+  "ALREADY_MEMBER",
   "GITHUB_URL", "GITHUB_TOKEN", "GITHUB_ACCESS"];
 
 class ApiError extends Error {
@@ -202,7 +198,6 @@ async function boot() {
   state.screen = "app";
   loadSettings();
   route();
-  loadContacts();
 
   const params = new URLSearchParams(location.search);
   if (params.has("linked") || params.has("error")) {
@@ -357,7 +352,7 @@ function openThreads() {
   const keys = [];
   if (state.screen !== "app") return keys;
   if (state.view === "chat" && state.wsId) keys.push("ws:" + state.wsId);
-  if (state.drw === "ct" && state.ctTab === "dm" && state.dmId) keys.push("dm:" + state.dmId);
+  if (state.drw === "ct" && state.dmId) keys.push("dm:" + state.dmId);
   return keys;
 }
 
@@ -398,7 +393,7 @@ async function onMessage(key, msg) {
   } else if (!mine) {
     state.unread.set(key, (state.unread.get(key) || 0) + 1);
     renderTop();
-    if (state.drw === "ct" && !(state.ctTab === "dm" && state.dmId)) renderDrawer();
+    if (state.drw === "ct" && !state.dmId) renderDrawer();
   }
 }
 
@@ -454,7 +449,6 @@ async function sendMessage(inputId, method, target) {
 
 function openDm(id) {
   state.drw = "ct";
-  state.ctTab = "dm";
   state.dmId = id || null;
   if (id) state.unread.delete("dm:" + id);
   renderTop();
@@ -467,7 +461,7 @@ function openDm(id) {
 
 // ───────── 틀: 상단 메뉴, 오른쪽 창 ─────────
 
-const NAV = ["chat", "meetings", "calendar", "goals", "library", "portfolio", "settings"];
+const NAV = ["chat", "meetings", "calendar", "goals", "library", "settings"];
 
 const googleOn = () => !!state.settings?.connections.find((c) => c.provider === "google")?.connected;
 // 계정은 연결돼 있는데 저장된 권한이 없으면 다시 연결해야 한다.
@@ -492,93 +486,28 @@ function topHtml() {
     <div class="rt">
       ${acct("Google", googleOn() ? ["g", t("acct.googleOn")] : ["", t("acct.googleOff")])}
       ${acct("GitHub", { ok: ["g", t("common.connected")], again: ["y", t("acct.again")], none: ["", t("acct.none")] }[githubState()])}
-      <button class="btn ln sm ctb" data-a="drw" data-v="ct" aria-expanded="${state.drw === "ct"}" aria-label="${esc(dm + inboxCount() ? t("top.contactsUnread", { n: dm + inboxCount() }) : t("top.contacts"))}">${ic("users", "s")}<span>${esc(t("top.contacts"))}</span>${badge(dm + inboxCount())}</button>
+      <button class="btn ln sm ctb" data-a="drw" data-v="ct" aria-expanded="${state.drw === "ct"}" aria-label="${esc(dm ? t("top.teamUnread", { n: dm }) : t("top.team"))}">${ic("users", "s")}<span>${esc(t("top.team"))}</span>${badge(dm)}</button>
       <a class="me" href="#settings" aria-label="${esc(t("top.meLabel", { name: nameOf(state.me) }))}">${av(state.me, "s")}<span>${esc(nameOf(state.me))}</span></a>
     </div>`;
 }
 
-// ───────── 연락처 (WBS 4.4·7.7, UI 설계서 CNT-01~06) ─────────
-// 서버에 연락처 API가 없으면(404) 예전처럼 같은 워크스페이스 팀원만 보여 준다.
-const asUser = (x) => ({ id: x.user_id, name: x.name, avatarUrl: x.avatar_url });
-const cntOnly = new Set();
-const inboxCount = () => (state.cnt?.requests.length ?? 0) + (state.cnt?.invitations.length ?? 0);
+// ───────── 팀원과 1:1 메시지 (FN-008, UI 설계서 4.2) ─────────
+// 친구 추가·연락처 초대·차단은 v1.6.0에서 제외됐다(FN-005~007). 같은 워크스페이스 팀원만 보여 준다.
 
-async function loadContacts() {
-  const [c, r, i] = await Promise.allSettled(["/api/me/contacts", "/api/me/contact-requests", "/api/me/invitations"].map((p) => api(p)));
-  if (state.screen !== "app") return;
-  const keep = (res, old) => res.status === "fulfilled" ? res.value : old ?? [];
-  state.cnt = c.status === "rejected" && c.reason?.status === 404
-    ? { off: true, contacts: [], requests: [], invitations: [] }
-    : { off: false, contacts: keep(c, state.cnt?.contacts), requests: keep(r, state.cnt?.requests), invitations: keep(i, state.cnt?.invitations) };
-  // 같은 워크스페이스가 아닌 연락처도 1:1 메시지 창에서 이름이 보이게 한다.
-  // 여기서만 넣은 사람은 같은 워크스페이스 팀원 목록에 섞지 않는다.
-  for (const x of [...state.cnt.contacts, ...state.cnt.requests]) {
-    if (!state.users.has(x.user_id)) { state.users.set(x.user_id, asUser(x)); cntOnly.add(x.user_id); }
-  }
-  renderTop();
-  if (state.drw === "ct" && !(state.ctTab === "dm" && state.dmId)) renderDrawer();
-}
-
-// 연락처 초대는 내가 PM인 진행 중 워크스페이스에만 보낼 수 있다.
-async function pmWorkspaces() {
-  const list = [];
-  for (const w of state.workspaces) {
-    if (w.done) continue;
-    if (!state.pm.has(w.id)) await checkPm(w.id).catch(() => {});
-    if (state.pm.get(w.id)) list.push(w);
-  }
-  return list;
-}
-
-function contactsHtml() {
-  const cnt = state.cnt, dm = state.ctTab === "dm" && state.users.get(state.dmId);
-  let dmN = 0;
-  for (const [k, n] of state.unread) if (k.startsWith("dm:")) dmN += n;
-  const contacts = (cnt?.contacts ?? []).map(asUser), ids = new Set(contacts.map((u) => u.id));
-  const team = others().filter((u) => !ids.has(u.id) && !cntOnly.has(u.id)), people = [...contacts, ...team];
-  const msgBtn = (u) => `<button class="btn ln sm" data-a="dm" data-v="${u.id}" aria-label="${esc(t("ct.messageTo", { name: nameOf(u) }))}">${esc(t("ct.message"))}</button>`;
-  const row = (u, sub, extra = "") => `<div class="li">${av(u)}<span class="t2"><b>${esc(nameOf(u))}</b>${sub ? `<span>${esc(sub)}</span>` : ""}</span>${extra}</div>`;
-  const tools = cnt && !cnt.off ? `<div class="cttools"><button class="btn sm" data-a="ctadd">${ic("plus", "s")}${esc(t("cnt.add"))}</button><button class="btn tx sm" data-a="ctsent">${esc(t("cnt.sent"))}</button><button class="btn tx sm" data-a="ctblocks">${esc(t("cnt.blocks"))}</button></div>` : "";
+function teamHtml() {
+  const dm = state.users.get(state.dmId), people = others();
   let body;
   if (dm) {
     body = `<div class="dmhd"><button class="btn tx" data-a="dm" data-v="">${ic("l", "s")}${esc(t("ct.back"))}</button><b>${esc(nameOf(dm))}</b></div>
       <div id="dm-conn">${connNote()}</div>
       <div class="msgs" id="dm-msgs" data-key="dm:${dm.id}" tabindex="0" aria-label="${esc(t("ct.dmWith", { name: nameOf(dm) }))}">${loadingHtml()}</div>
       <form class="cbar drf" data-f="dm"><label class="sr" for="dm-input">${esc(t("chat.message"))}</label><input class="inp" id="dm-input" maxlength="2000" placeholder="${esc(t("chat.placeholder"))}" autocomplete="off"><button class="send" aria-label="${esc(t("chat.send"))}">${ic("send")}</button></form>`;
-  } else if (state.ctTab === "dm") {
-    body = !people.length ? `<div class="drb">${empty(t("ct.empty"), t("ct.emptyHint"))}</div>`
-      : `<div class="drb">${people.map((u) => `<button class="wsrow" data-a="dm" data-v="${u.id}">${av(u)}<span class="t2"><b>${esc(nameOf(u))}</b></span>${badge(state.unread.get("dm:" + u.id))}</button>`).join("")}</div>`;
-  } else if (state.ctTab === "inbox") {
-    const reqs = (cnt?.requests ?? []).map((r) => {
-      const u = asUser(r), n = nameOf(u);
-      return row(u, r.message || t("cnt.wantsToConnect"), `<button class="btn sm" data-a="ctaccept" data-v="${r.request_id}" aria-label="${esc(t("cnt.acceptLabel", { name: n }))}">${esc(t("cnt.accept"))}</button><button class="btn ln sm" data-a="ctreject" data-v="${r.request_id}" aria-label="${esc(t("cnt.rejectLabel", { name: n }))}">${esc(t("cnt.reject"))}</button>`);
-    }).join("");
-    const invs = (cnt?.invitations ?? []).map((i) => {
-      const u = { id: i.inviter_id, name: i.inviter_name, avatarUrl: i.inviter_avatar_url };
-      return row(u, t("cnt.invitedBy", { name: nameOf(u), workspace: i.workspace_name }), `<button class="btn sm" data-a="invaccept" data-v="${i.invitation_id}" aria-label="${esc(t("cnt.inviteAcceptLabel", { workspace: i.workspace_name }))}">${esc(t("cnt.accept"))}</button><button class="btn ln sm" data-a="invreject" data-v="${i.invitation_id}" aria-label="${esc(t("cnt.inviteRejectLabel", { workspace: i.workspace_name }))}">${esc(t("cnt.reject"))}</button>`);
-    }).join("");
-    body = !cnt ? `<div class="drb">${loadingHtml()}</div>`
-      : !reqs && !invs ? `<div class="drb">${empty(t("cnt.inboxEmpty"), t("cnt.inboxEmptyHint"))}</div>`
-        : `<div class="drb">${reqs ? `<h3 class="cth">${esc(t("cnt.requests"))}</h3>${reqs}` : ""}${invs ? `<h3 class="cth">${esc(t("cnt.invitations"))}</h3>${invs}` : ""}</div>`;
   } else {
-    const mine = contacts.map((u) => row(u, "", msgBtn(u) + `<button class="btn tx sm" data-a="ctmanage" data-v="${u.id}" aria-label="${esc(t("cnt.manageLabel", { name: nameOf(u) }))}">${esc(t("cnt.manage"))}</button>`)).join("");
-    const mates = team.map((u) => row(u, t("ct.sameWorkspace"), msgBtn(u))).join("");
-    body = `<div class="drb">${tools}${!cnt && !mates ? loadingHtml()
-      : !mine && !mates ? empty(t(cnt?.off ? "ct.empty" : "cnt.empty"), t(cnt?.off ? "ct.emptyHint" : "cnt.emptyHint"))
-        : `${mine ? `<h3 class="cth">${esc(t("cnt.contacts"))}</h3>${mine}` : ""}${mates ? `<h3 class="cth">${esc(t("cnt.team"))}</h3>${mates}` : ""}`}</div>`;
+    body = `<div class="drb">${people.length
+      ? `<p class="sub">${esc(t("ct.hint"))}</p>${people.map((u) => `<button class="wsrow" data-a="dm" data-v="${u.id}" aria-label="${esc(t("ct.messageTo", { name: nameOf(u) }))}">${av(u)}<span class="t2"><b>${esc(nameOf(u))}</b></span>${badge(state.unread.get("dm:" + u.id))}${ic("chevR", "s")}</button>`).join("")}`
+      : empty(t("ct.empty"), t("ct.emptyHint"))}</div>`;
   }
-  const tabs = [["list", t("top.contacts"), 0], ["dm", t("chat.dm"), dmN], ...(cnt?.off ? [] : [["inbox", t("cnt.inbox"), inboxCount()]])];
-  return `<header class="drh"><h2 id="dh" tabindex="-1">${esc(t("top.contacts"))}</h2><button class="ib s" data-a="drw" data-v="" aria-label="${esc(t("ct.close"))}">${ic("x")}</button></header>
-    <div class="tabs" role="tablist">${tabs.map(([k, label, n]) => `<button role="tab" data-a="cttab" data-v="${k}" aria-selected="${state.ctTab === k}">${esc(label)} ${badge(n)}</button>`).join("")}</div>${body}`;
-}
-
-function blocksModal(list) {
-  const rows = list.map((x) => {
-    const u = asUser(x);
-    return `<div class="li">${av(u)}<span class="t2"><b>${esc(nameOf(u))}</b></span><button class="btn ln sm" data-a="ctunblock" data-v="${u.id}" aria-label="${esc(t("cnt.unblockLabel", { name: nameOf(u) }))}">${esc(t("cnt.unblock"))}</button></div>`;
-  }).join("");
-  openModal(t("cnt.blocks"), rows ? `<div class="mlist">${rows}</div>` : `<p class="sub">${esc(t("cnt.blocksEmpty"))}</p>`,
-    `<button type="button" class="btn gh" data-a="close">${esc(t("common.close"))}</button>`);
+  return `<header class="drh"><h2 id="dh" tabindex="-1">${esc(t("top.team"))}</h2><button class="ib s" data-a="drw" data-v="" aria-label="${esc(t("ct.close"))}">${ic("x")}</button></header>${body}`;
 }
 
 // ───────── AI 승인 카드 ─────────
@@ -736,7 +665,7 @@ function renderDrawer() {
   const d = $("#drw");
   if (!d) return;
   const draft = $("#dm-input")?.value, was = $("#dm-msgs")?.dataset.key, ct = state.drw === "ct";
-  // 닫을 때는 자리를 그대로 둔다. 연락처 창과 AI 창을 오갈 때는 이전 자리에서 미끄러지지 않고 새 자리에서 펼친다.
+  // 닫을 때는 자리를 그대로 둔다. 팀원 창과 AI 창을 오갈 때는 이전 자리에서 미끄러지지 않고 새 자리에서 펼친다.
   if (state.drw && d.classList.contains("ct") !== ct) {
     $("#app").classList.remove("drw-open");
     d.style.transition = "none";
@@ -747,7 +676,7 @@ function renderDrawer() {
   d.inert = !state.drw;
   // 카드를 고치는 중에 화면을 옮겨도 쓰던 내용이 남도록, 같은 워크스페이스면 다시 그리지 않는다.
   // 카드가 없는 AI 창도 내용이 같으면 그대로 둔다. 메뉴를 옮길 때마다 깜빡이지 않는다.
-  const html = ct ? contactsHtml() : state.drw ? aiHtml() : "";
+  const html = ct ? teamHtml() : state.drw ? aiHtml() : "";
   const keep = state.drw === "ai" && ($("#cards", d) ? cardPanel?.wsId === state.wsId : html === aiDrawn);
   if (state.drw && !keep) {
     cardPanel?.view.destroy();
@@ -1056,7 +985,6 @@ const VIEWS = {
   calendar: soon("calendar"),
   goals: soon("goals"),
   library: vLibrary,
-  portfolio: soon("portfolio"),
   settings: vSettings,
   manage: vManage,
 };
@@ -1091,7 +1019,7 @@ function rerenderAll() {
   }
   renderTop();
   renderView();
-  // AI 창의 카드는 고치던 내용을 지키려고 다시 그리지 않는다. 연락처 창만 새로 그린다.
+  // AI 창의 카드는 고치던 내용을 지키려고 다시 그리지 않는다. 팀원 창만 새로 그린다.
   if (state.drw === "ct") renderDrawer(); else renderFab();
 }
 
@@ -1250,8 +1178,7 @@ const ACTIONS = {
     renderDrawer();
     if (state.drw) {
       $("#dh").focus();
-      if (state.drw === "ct") loadContacts();
-      else {
+      if (state.drw === "ai") {
         move($("#drw .drh svg"), [{ transform: "rotate(-120deg) scale(.3)" }, {}], { duration: 560, delay: 120, fill: "backwards", easing: "cubic-bezier(.18, .9, .24, 1.12)" });
         cardPanel?.view.enter();
       }
@@ -1259,66 +1186,6 @@ const ACTIONS = {
       renderTop();
     } else (was === "ct" ? $(".ctb") : $("#fab"))?.focus();
   },
-  cttab(v) {
-    state.ctTab = v; state.dmId = null; renderDrawer(); $(`[data-a=cttab][data-v=${v}]`)?.focus();
-    if (v !== "dm") loadContacts();
-  },
-  // ── 연락처 (CNT-01~06) ──
-  ctadd: () => openModal(t("cnt.addTitle"), `<p class="sub">${esc(t("cnt.addDesc"))}</p>${field("ce", t("cnt.email"), `<input class="inp" id="ce" type="email" maxlength="254" autocomplete="off" placeholder="name@gmail.com">`)}${field("cm", t("cnt.messageOpt"), `<textarea class="inp" id="cm" maxlength="200"></textarea>`)}`,
-    cancelBtn() + `<button class="btn">${esc(t("cnt.send"))}</button>`, "ctadd"),
-  ctaccept: (v, b) => busy(b, async () => {
-    await api(`/api/me/contact-requests/${v}/accept`, { method: "POST" });
-    toast(t("cnt.accepted"));
-    await loadContacts();
-  }),
-  ctreject: (v, b) => busy(b, async () => {
-    await api(`/api/me/contact-requests/${v}/reject`, { method: "POST" });
-    toast(t("cnt.rejected"));
-    await loadContacts();
-  }),
-  invaccept: (v, b) => busy(b, async () => {
-    await api(`/api/me/invitations/${v}/accept`, { method: "POST" });
-    toast(t("cnt.inviteAccepted"));
-    await loadContacts();
-  }),
-  invreject: (v, b) => busy(b, async () => {
-    await api(`/api/me/invitations/${v}/reject`, { method: "POST" });
-    toast(t("cnt.inviteRejected"));
-    await loadContacts();
-  }),
-  ctmanage: (v, b) => busy(b, async () => {
-    const u = state.users.get(v);
-    state.cntTarget = v;
-    state.cntPmWs = await pmWorkspaces();
-    openModal(nameOf(u), `<div class="stack">${state.cntPmWs.length ? `<button type="button" class="btn ln" data-a="ctinvite">${esc(t("cnt.invite"))}</button>` : ""}<button type="button" class="btn ln" data-a="ctdel">${esc(t("cnt.remove"))}</button><button type="button" class="btn ln rd" data-a="ctblock">${esc(t("cnt.block"))}</button></div>`,
-      `<button type="button" class="btn gh" data-a="close">${esc(t("common.close"))}</button>`);
-  }),
-  ctinvite: () => openModal(t("cnt.inviteTitle", { name: nameOf(state.users.get(state.cntTarget)) }), `<p class="sub">${esc(t("cnt.inviteDesc"))}</p>${field("cw", t("cnt.workspace"), `<select class="inp" id="cw">${state.cntPmWs.map((w) => `<option value="${w.id}">${esc(w.name)}</option>`).join("")}</select>`)}`,
-    cancelBtn() + `<button class="btn">${esc(t("cnt.inviteSend"))}</button>`, "ctinvite"),
-  ctdel: () => openModal(t("cnt.removeTitle", { name: nameOf(state.users.get(state.cntTarget)) }), `<p class="sub">${esc(t("cnt.removeDesc"))}</p>`,
-    cancelBtn() + `<button class="btn rd" data-a="ctdel-ok">${esc(t("cnt.removeOk"))}</button>`),
-  "ctdel-ok": (v, b) => busy(b, async () => {
-    await api(`/api/me/contacts/${state.cntTarget}`, { method: "DELETE" });
-    closeModal();
-    toast(t("cnt.removed"));
-    await loadContacts();
-  }),
-  ctblock: () => openModal(t("cnt.blockTitle", { name: nameOf(state.users.get(state.cntTarget)) }), `<p class="sub">${esc(t("cnt.blockDesc"))}</p>`,
-    cancelBtn() + `<button class="btn rd" data-a="ctblock-ok">${esc(t("cnt.block"))}</button>`),
-  "ctblock-ok": (v, b) => busy(b, async () => {
-    await api(`/api/me/blocks/${state.cntTarget}`, { method: "PUT" });
-    if (state.dmId === state.cntTarget) state.dmId = null;
-    closeModal();
-    toast(t("cnt.blocked"));
-    await loadContacts();
-  }),
-  ctsent: (v, b) => busy(b, async () => {
-    const list = await api("/api/me/contact-requests/sent");
-    const rows = list.map((r) => `<div class="li"><span class="t2"><b>${esc(r.email)}</b><span>${esc(PuzzleI18n.date(new Date(r.created_at)))}</span></span><span class="pill ${r.status === "accepted" ? "ok" : ""}">${esc(t("cnt.status." + (r.status === "accepted" || r.status === "pending" ? r.status : "closed")))}</span></div>`).join("");
-    openModal(t("cnt.sent"), rows ? `<div class="mlist">${rows}</div>` : `<p class="sub">${esc(t("cnt.sentEmpty"))}</p>`,
-      `<button type="button" class="btn gh" data-a="close">${esc(t("common.close"))}</button>`);
-  }),
-  ctblocks: (v, b) => busy(b, async () => blocksModal(await api("/api/me/blocks"))),
   // D-9: PM이 완료한 워크스페이스를 다시 진행 중으로 돌린다.
   reopen: (v, b) => busy(b, async () => {
     const id = state.wsId;
@@ -1328,11 +1195,6 @@ const ACTIONS = {
     state.members.delete(id);
     enterWs(id);
     toast(t("ws.reopened"));
-  }),
-  ctunblock: (v, b) => busy(b, async () => {
-    await api(`/api/me/blocks/${v}`, { method: "DELETE" });
-    toast(t("cnt.unblocked"));
-    blocksModal(await api("/api/me/blocks"));
   }),
   dm: (v) => openDm(v),
   lib(v) {
@@ -1485,18 +1347,6 @@ const FORMS = {
     closeModal();
     renderView();
     toast(t("aiModal.saved"));
-  }),
-  ctadd: (f, btn) => busy(btn, async () => {
-    const email = $("#ce").value.trim(), message = $("#cm").value.trim();
-    if (!/^[^\s@]+@[^\s@]+$/.test(email)) return fail("ce", t("cnt.emailInvalid"));
-    await api("/api/me/contact-requests", { method: "POST", body: { email, message: message || null } });
-    closeModal();
-    toast(t("cnt.requestDone")); // 가입 여부와 관계없이 같은 안내 (UI 설계서 7.2)
-  }),
-  ctinvite: (f, btn) => busy(btn, async () => {
-    await api(`/api/workspaces/${$("#cw").value}/contact-invitations`, { method: "POST", body: { user_id: state.cntTarget } });
-    closeModal();
-    toast(t("cnt.inviteSent"));
   }),
   finish(f, btn) {
     const category = $("#fc").value.trim();
