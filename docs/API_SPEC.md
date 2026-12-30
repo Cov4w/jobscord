@@ -4,7 +4,7 @@
 
 [AI 파이프라인 동결본](AI_PIPELINE_SPEC.md) §2의 JSON, §3의 감지·실행 범위, §4의 종료 순서를 따른다. [구현 완료]는 현재 코드 기준이며 [v1.5.1 구현 예정], [v1.5.2 구현 예정], [v1.5.3 구현 예정], [v1.6.0 구현 예정]은 신규 경로·전송 규약을 포함한 구현 기준이다. 저장소와 코드 식별자에는 이전 이름 Jobscord가 남아 있다.
 
-**v1.6.0 (2026-12-30)** 요구사항 정의서·기능 명세서 v1.6.0과 WBS v1.4.0 기준이다. [v1.6.0 폐기 예정]은 정리 대상이며 신규 연동에서 제외한다.
+**v1.6.0 (2026-12-30)** 요구사항 정의서·기능 명세서 v1.6.1과 WBS v1.4.8 기준이다. [v1.6.0 폐기 예정]은 정리 대상이며 신규 연동에서 제외한다.
 
 **기능의 기준**은 요구사항 정의서, 기능 명세서, WBS다. 세 문서에 근거가 없는 API는 넣지 않는다. 이미 구현했거나 이전 판에 있던 것 중 근거를 확인해야 하는 항목은 §3 끝의 「세 문서에서 근거를 확인할 항목」에 모았다. 화면 규칙은 [UI 설계서](UI_SPEC.md)를 따른다.
 
@@ -50,10 +50,10 @@
 |상태|HTTP 경로|인증|입력 → 결과|
 |---|---|---|---|
 |[구현 완료]|GET /Account/Login|공개|쿼리 returnUrl? → 302 Google|
-|[구현 완료]|GET /Account/Login/GitHub|공개|쿼리 returnUrl? → 302 GitHub|
+|[구현 완료]|GET /Account/Login/GitHub|공개|410 Gone GITHUB_LOGIN_DISABLED. FN-001에 따라 Google 계정으로만 로그인 가능|
 |[구현 완료]|GET /Account/Link/GitHub|쿠키|쿼리 returnUrl? → 302 GitHub 연동, 미로그인 시 로그인 이동|
 |[구현 완료]|GET /signin-google|OAuth 미들웨어|code, state → 사용자 등록·갱신, 쿠키 설정 후 302|
-|[구현 완료]|GET /signin-github|OAuth 미들웨어|code, state → 로그인 또는 기존 사용자 연동 후 302|
+|[구현 완료]|GET /signin-github|OAuth 미들웨어|code, state → 기존 사용자 연동 후 302|
 |[구현 완료]|POST /Account/Logout|공개|— → 쿠키 삭제 후 302 /, 공급자 세션 유지|
 |[구현 완료]|GET /api/me|쿠키|— → 200 MeResponse, 클레임·사용자 없으면 401|
 |[구현 완료]|DELETE /api/me/github|쿠키|— → 204, Google 연결 조건 미충족 등 해제 실패 400|
@@ -98,7 +98,7 @@
 
 ## 3. MainServer REST API (`:5088`) — 구현 현황과 예정
 
-별도 공개 경로와 게스트 교환 외 쿠키 필수. `W`는 `/api/workspaces/{workspaceId}`, `C`는 `W/ai-cards/{cardId}`, `M`은 `W/meetings/{meetingId}`다. 기본 권한은 활성 멤버, 개인 경로는 본인, 일반 검토자는 활성 멤버다. 카드 검토는 아래 v1.6.0 제안자 권한을 적용한다. 회의록 최종 승인과 Todo 완료 승인만 PM이 한다. 별도 표기 없는 성공은 200, 변경 충돌은 409다.
+별도 공개 경로와 게스트 교환 외 쿠키 필수. `W`는 `/api/workspaces/{workspaceId}`, `C`는 `W/ai-cards/{cardId}`, `M`은 `W/meetings/{meetingId}`다. 기본 권한은 활성 멤버, 개인 경로는 본인, 일반 검토자는 활성 멤버다. v1.6.0 전환 후에는 아래 제안자 권한을 적용한다. 회의록 최종 승인과 Todo 완료 승인만 PM이 한다. 별도 표기 없는 성공은 200, 변경 충돌은 409다.
 
 |상태|경로|권한·입력 → 결과|
 |---|---|---|
@@ -107,7 +107,7 @@
 |[구현 완료]|POST W/invites|PM {expires_at} → 201 {invite_id, url, expires_at}|
 |[구현 완료]|DELETE W/invites/{inviteId}|PM → 즉시 취소 204|
 |[구현 완료]|POST /api/invites/{inviteId}/reissue-requests|로그인 사용자, 만료 링크 → 202 {request_id}|
-|[구현 완료]|POST W/reissue-requests/{requestId}/approve|PM → 새 초대 발급, 이전 링크 무효|
+|[구현 완료]|POST W/reissue-requests/{requestId}/approve|PM → 새 초대 발급(24시간 유효), 이전 링크 무효|
 |[구현 완료]|POST /api/invites/{inviteId}/join-requests|로그인 사용자, 유효 링크 → 202 {request_id}, 멤버 권한 보류|
 |[구현 완료]|POST W/join-requests/{requestId}/approve|PM 최종 승인 → {user_id}, 가입 확정|
 |[구현 완료]|PUT W/pms|PM {user_ids:[한 명]} → {user_ids:[한 명]}. PM은 항상 1명이며 기존 PM은 일반 멤버가 된다. 0명·2명 이상 400 SINGLE_PM_REQUIRED. PM이 바뀌면 커밋 후 PmChanged 통지|
@@ -122,14 +122,14 @@
 
 |상태|경로|입력 → 결과|
 |---|---|---|
-|[v1.6.0 구현 예정]|POST M/guest-invites|시작자·PM → 201 {invite_id, url, expires_at}. 초대 링크 화면을 재사용한다|
+|[v1.6.0 구현 예정]|POST M/guest-invites|시작자·PM {expires_at} → 201 {invite_id, url, expires_at}. 초대 링크 화면을 재사용한다|
 |[v1.6.0 구현 예정]|DELETE /api/workspaces/{workspaceId}/meetings/{meetingId}/guest-invites/{inviteId}|시작자·PM → 미사용 링크 회수 204|
 |[v1.6.0 구현 예정]|POST /api/meeting-guest-invites/{token}/exchange|로그인 없이 {nickname, subtitle_lang(ko 또는 en)} → 단기 순환 Guest JWT|
 
-`meeting_guest_invites(invite_id, meeting_id, workspace_id, token_hash, created_by, expires_at, used_at, revoked_at)`에 해시만 저장한다. 같은 트랜잭션에서 회의 행을 잠그고 실제 진행 중인지 확인한다. 예약 시작 전에는 소비하지 않는다. 아래 갱신이 한 행을 반환하고 커밋된 경우만 발급한다.
+`meeting_guest_invites(invite_id, meeting_id, workspace_id, token_hash, created_by, expires_at, used_at, revoked_at, guest_nickname, subtitle_lang, created_at)`에 초대 토큰은 해시로만 저장한다. 교환 시 닉네임과 자막 언어를 기록한다. 같은 트랜잭션에서 회의 행을 잠그고 실제 진행 중인지 확인한다. 예약 시작 전에는 소비하지 않는다. 아래 갱신이 한 행을 반환하고 커밋된 경우만 발급한다.
 
 ```sql
-UPDATE meeting_guest_invites SET used_at = now()
+UPDATE meeting_guest_invites SET used_at = now(), guest_nickname = $2, subtitle_lang = $3
 WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()
 RETURNING invite_id, meeting_id;
 ```
@@ -142,11 +142,11 @@ RETURNING invite_id, meeting_id;
 |---|---|---|
 |[구현 완료]|GET W/ai-cards|status?, source_type? → ApprovalCard[], 음성 일정 제외|
 |[구현 완료]|GET C|→ {card, form, execution_status}|
-|[구현 완료]|PATCH C|검토자 {expected_version, form} → 수정한 pending 카드, version+1|
-|[구현 완료]|POST /api/workspaces/{workspaceId}/ai-cards/{cardId}/approve|검토자 {expected_version, form?} → 202 {card, event_id, execution_status, result_id, error}. 담당자 미확정 400 UNASSIGNED|
-|[구현 완료]|POST C/reject|검토자 {expected_version, reason?} → rejected 카드, 실행 없음|
-|[구현 완료]|POST C/retry|검토자 {expected_version, event_id} → 202 실패 단계 재개. 응답은 승인과 같음. 외부 실행 결과를 알 수 없으면 409 UNKNOWN_RESULT|
-|[v1.6.0 구현 예정]|POST C/consent|현재 회차 대상자 {decision: "agree" \| "reject", version} → {card_id, consent_round, status, version}. 권한 없음 403, 이전 버전·회차 409|
+|[구현 완료]|PATCH C|검토자 {expected_version, form} → 수정한 pending 카드, version+1 (현행: 활성 멤버 즉시 실행·호출자 OAuth / v1.6.0 제안자 전용·2단계 동의·제안자 OAuth 전환 예정)|
+|[구현 완료]|POST /api/workspaces/{workspaceId}/ai-cards/{cardId}/approve|검토자 {expected_version, form?} → 202 {card, event_id, execution_status, result_id, error}. 담당자 미확정 400 UNASSIGNED (현행: 활성 멤버 즉시 실행·호출자 OAuth / v1.6.0 제안자 전용·2단계 동의·제안자 OAuth 전환 예정)|
+|[구현 완료]|POST C/reject|검토자 {expected_version, reason?} → rejected 카드, 실행 없음 (현행: 활성 멤버 즉시 실행·호출자 OAuth / v1.6.0 제안자 전용·2단계 동의·제안자 OAuth 전환 예정)|
+|[구현 완료]|POST C/retry|검토자 {expected_version, event_id} → 202 실패 단계 재개. 응답은 승인과 같음. 외부 실행 결과를 알 수 없으면 409 UNKNOWN_RESULT (현행: 활성 멤버 즉시 실행·호출자 OAuth / v1.6.0 제안자 전용·2단계 동의·제안자 OAuth 전환 예정)|
+|[v1.6.0 구현 예정]|POST C/consent|현재 회차 대상자 {decision: "agree" \| "reject", version} → {card_id, consent_round, status, version, agreed_count, total_count}. 두 정수는 현재 회차의 동의 인원과 전체 대상 인원이다. 권한 없음 403, 이전 버전·회차 409|
 |[구현 완료]|GET W/ai/active-jobs|→ {job_id, workspace_id, kind, phase, seq}[]. Ambient 미설정·장애 시 200 [] (NFR-13)|
 |[v1.5.1 구현 예정]|GET M/minutes|→ {title, body, version, status}|
 |[v1.5.1 구현 예정]|PATCH M/minutes|검토자 {expected_version, body} → 갱신 회의록|
@@ -174,16 +174,16 @@ RETURNING invite_id, meeting_id;
 |[v1.5.1 구현 예정]|GET W/resources|→ {resource_id, title, file_id}[]|
 |[v1.6.0 구현 예정]|POST W/resources|FN-036 필수 · multipart file, title? → 201 {resource_id, file_id}. 스트리밍 중 100 MiB 초과 413 FILE_TOO_LARGE, 매직 바이트와 MIME 불일치·실행 확장자 또는 실행 형식 400 FILE_TYPE_BLOCKED|
 |[v1.6.0 구현 예정]|GET W/resources/{resourceId}/preview|멤버만 PNG/JPEG/WebP/GIF, 샌드박스 PDF, 정화한 Markdown/Text 미리보기 허용. SVG·HTML은 미리보기 금지, 다운로드만 허용(Content-Disposition: attachment)|
-|[v1.5.1 구현 예정]|DELETE W/resources/{resourceId}|전 멤버 가능, 클라이언트 재확인 후 파일 삭제 204|
+|[v1.5.1 구현 예정]|DELETE W/resources/{resourceId}|전 멤버 가능, 클라이언트 재확인 후 `shared_files.deleted_at`에 삭제 시각을 기록해 논리 삭제 204. 채팅에는 “삭제된 파일” 표시|
 |[v1.5.2 구현 예정]|GET W/resources/{resourceId}?language=ko|FN-034 · 원문 버전·언어별 번역 캐시 재사용, 실패한 부분만 재시도|
-|[구현 완료]|GET W/github/activities?branch=|FN-035 · 연결 저장소 브랜치 목록 및 선택 브랜치별(또는 전체) 커밋·PR 이력 조회|
+|[구현 완료]|GET W/github/activities|FN-035 · 브랜치(branch?), 팀원(author?), 기간(from?, to?) → 연결 저장소의 브랜치 목록과 커밋·PR 이력. 현재 코드는 branch만 지원|
 |[v1.5.2 구현 예정]|POST W/meeting-reservations|FN-012 · {title, start, end} → 201 예약, 과거 시작 400 PAST_START_TIME, 종료 ≤ 시작 400 INVALID_TIME_RANGE|
 |[v1.5.2 구현 예정]|GET W/meeting-reservations|from, to → 예약 목록|
 |[v1.5.2 구현 예정]|POST W/events|FN-024 · {scope, title, start, end} → 201 확정 일정|
 |[v1.5.2 구현 예정]|PATCH W/events/{eventId}|{expected_version, changes} → 갱신 일정, 409 EVENT_VERSION_CONFLICT|
 |[v1.5.2 구현 예정]|DELETE W/events/{eventId}|쿼리 expected_version → 204, 409 EVENT_VERSION_CONFLICT|
 |[v1.5.2 구현 예정]|PUT W/calendar/shared|PM {calendar_id} → 팀 공용 캘린더 지정 204|
-|[v1.5.2 구현 예정]|GET W/calendar?scope=all\|personal\|team|FN-025·026 · from, to → 본인 개인 일정과 팀 일정 중 선택 범위의 확정 일정·허용된 음성 미리보기|
+|[v1.5.2 구현 예정]|GET W/calendar?scope=all\|personal\|team|FN-023·025·026 · from, to → 선택 범위의 확정 일정·허용된 음성 미리보기. 일정별 출처(source)와 담당자(assignee) 포함|
 |[v1.5.1 구현 예정]|PATCH W/calendar/{candidateId}|검토자 {expected_version, form} → 수정 미리보기|
 |[v1.5.1 구현 예정]|DELETE W/calendar/{candidateId}|검토자 쿼리 expected_version → 후보 폐기 204, 외부 삭제 없음|
 |[v1.5.1 구현 예정]|POST W/calendar/{candidateId}/confirm|검토자 {expected_version, operation, form} → 202 {event_id}, 신규·변경·취소 명시|
@@ -197,14 +197,14 @@ RETURNING invite_id, meeting_id;
 |[v1.5.2 구현 예정]|PATCH W/role-proposals/{proposalId}|PM {expected_version, assignments[]} → 수정 분배안|
 |[v1.5.2 구현 예정]|POST W/role-proposals/{proposalId}/accept|PM {expected_version} → 담당자별 개인 Todo 일괄 생성 {todo_ids[]}, 재수락 409 PROPOSAL_ALREADY_ACCEPTED|
 |[v1.5.2 구현 예정]|GET W/me/activities|본인 활동 이력|
-|[구현 완료]|GET W/ai-config|FN-042 · PM → 워크스페이스별 {provider, model, configured}|
+|[구현 완료]|GET W/ai-config|FN-042 · 워크스페이스 활성 멤버 조회 가능 → {provider, model, configured}. 현재 코드는 PM 제한으로 수정 필요|
 |[구현 완료]|PATCH W/ai-config|PM {provider, model} → 환경 정책 내 설정 갱신|
 |[v1.5.1 구현 예정]|GET W/dashboard|→ {goals[], upcoming_events[], pending_count}|
-|[구현 완료]|GET /api/me/settings|→ {language, llm, connections[]} 연동 상태만 반환|
-|[구현 완료]|PATCH /api/me/settings|{language?, llm?} → 설정, 로컬 모델 허용 목록 적용|
-|[v1.5.1 구현 예정]|POST /api/me/vault/{provider}/connect|google 또는 github, {purpose} → 302 OAuth 동의|
-|[v1.5.1 구현 예정]|GET /api/me/vault/{provider}/callback|code, state 검증 → 금고 저장 후 302 설정 화면|
-|[구현 완료]|DELETE /api/me/vault/{provider}|본인 실행 권한 철회 204|
+|[구현 완료]|GET /api/me/settings|FN-037 · → {language, llm, connections[]}. llm은 읽기 전용. 연동 정보에는 provider, connected와 Google 계정 이름 포함(현재 코드는 이름 미반환)|
+|[구현 완료]|PATCH /api/me/settings|{language?} → 설정. llm 지정 시 400 WORKSPACE_AI_CONFIG_ONLY. AI 모델은 PM이 워크스페이스 설정(PATCH W/ai-config)에서만 변경(FN-042)|
+|[구현 완료]|POST /api/me/vault/{provider}/connect|google → 302 OAuth 동의, github → 302 /Account/Link/GitHub|
+|[구현 완료]|GET /api/me/vault/google/callback|code, state 검증 → 금고 저장 후 302 설정 화면|
+|[구현 완료]|DELETE /api/me/vault/{provider}|본인 Google 또는 GitHub 연동 해제 204|
 |[구현 완료]|DELETE /api/me|본인 재확인 → 단독 PM인 팀이 있으면(완료된 팀 포함) 409 SOLE_PM. 탈퇴 시 개인정보·토큰 삭제, 세션 종료, 팀 대화 작성자 익명화 후 204 (NFR-11)|
 
 확정 일정 DTO는 `{event_id, scope, owner_id, title, start, end, version}`이다. 서버가 personal은 본인 ID, team은 워크스페이스 ID로 owner_id를 지정한다. all은 조회 전용이다. 외부 매핑은 §6을 따른다.
@@ -218,7 +218,7 @@ RETURNING invite_id, meeting_id;
 |상태|경로|권한·입력 → 결과|
 |---|---|---|
 |[v1.5.3 구현 예정]|GET W/ai-cards, GET C|기존 응답에 아래 `view`를 추가|
-|[v1.6.0 구현 예정]|POST C/correct|pending 제안자 {expected_version} → 잡담으로 정정. fp_fix로 기록하고 실행 없이 닫음. 반려와 구분|
+|[구현 완료]|POST C/correct|활성 멤버 {expected_version, reason?} → pending 채팅 카드를 잡담으로 정정하고 실행 없이 rejected 처리(기본 사유 FP_CORRECT). v1.6.0 제안자 전용·fp_fix 기록 예정|
 |[v1.5.3 구현 예정]|GET W/meetings|state=active\|ended, cursor? → {meeting_id, title, state, started_by, started_at, ended_at?, participant_count, member_count, pending_event_count, minutes_status}[]|
 |[v1.5.3 구현 예정]|GET M/participants|→ {user_id, name, avatar_url}[]|
 |[v1.5.3 구현 예정]|GET M/transcript|after_seq?, limit? → 확정 자막 VoiceUtteranceEvent[], 늦게 들어온 참가자와 재연결에 사용|
@@ -233,47 +233,33 @@ RETURNING invite_id, meeting_id;
 |[v1.5.3 구현 예정]|POST W/invites|기존 입력에 single_use? 추가|
 |[구현 완료]|GET W/join-requests, GET W/reissue-requests|PM → 대기 중인 요청 {request_id, invite_id, user_id, name, avatar_url}[]|
 |[구현 완료]|POST W/join-requests/{requestId}/reject|PM → 204, 이미 처리한 요청은 409 REQUEST_NOT_PENDING|
-|[v1.5.3 구현 예정]|POST W/reopen|PM → 완료한 워크스페이스를 active로 전환. 완료 상태의 변경 요청은 409 WORKSPACE_COMPLETED(재개 제외)|
-|[v1.5.3 구현 예정]|GET·PUT /api/me/profile|본인 {name, bio?, skills[], projects[]}|
+|[구현 완료]|POST W/reopen|PM → 완료한 워크스페이스를 active로 전환. 완료 상태의 변경 요청은 409 WORKSPACE_COMPLETED(재개 제외)|
+|[v1.6.0 제외]|GET·PUT /api/me/profile|FN-045 제외|
 |[v1.5.3 구현 예정]|GET W/resources|q?, type?, from?, to? → 기존 항목에 type, size, uploaded_by, created_at 추가. type은 minutes, summary, file|
 |[v1.5.3 구현 예정]|GET W/resources/{resourceId}/download|멤버 → 파일 스트림|
-|[v1.5.3 구현 예정]|POST W/translations|{items:[{type, id}], language} → {items:[{type, id, text, status}]}. type은 FN-041의 대상(워크스페이스 채팅 메시지, 승인 카드, AI 답변, 회의록·대화 요약, 알림, 일정, Todo, 목표)이다. 원문·언어별 캐시 재사용|
+|[v1.5.3 구현 예정]|POST W/translations|{items:[{type, id}], language} → {items:[{type, id, text, status}]}. type은 FN-041의 대상(워크스페이스 채팅 메시지, 1:1 메시지, 승인 카드, AI 답변, 회의록·대화 요약, 알림, 일정, Todo, 목표)이다. 원문·언어별 캐시 재사용. 1:1 메시지는 화면 표시용 번역만 허용하고 Ambient 수집·AI 기억·검색·질의응답에서 제외한다|
 
-**세 문서에서 근거를 확인할 항목** 요구사항 정의서, 기능 명세서, WBS에 없거나 다르다. 임의로 고치지 않고 모아 두었다. 팀이 정하면 원문을 먼저 고친 뒤 이 문서에 반영한다. ERD는 v1.6.0(TASK-0081 반영 완료) 기준이며 아래 상태 대조표는 v1.5.4 시절 기록을 유지한다.
+**세 문서에서 근거를 확인할 항목** 요구사항 정의서·기능 명세서·WBS와 대조해 추가 확인이 필요한 사항이다.
 
 |항목|상태|확인할 것|
 |---|---|---|
-|PauseMeeting, ResumeMeeting|구현 예정|FN-013에는 시작과 종료만 있다|
-|POST W/archive의 category, GET /api/me/archives의 category|구현 완료|FN-003의 완료 처리와 ERD에 분류가 없다|
 |워크스페이스 생성의 repositoryUrl|구현 완료|FN-002의 입력에 없다. FN-038의 연결 대상 저장소(선택)와 ERD `workspaces.repository_url`에는 있다|
-|reissue-requests와 새 링크 24시간|구현 완료|WBS 4.2 비고에 "재발급"만 있다. ERD에 없다|
-|GET /Account/Login/GitHub로 가입·로그인|구현 완료|FN-001은 구글 계정 하나로 가입·로그인한다. FN-038은 설정의 연동 버튼 하나다|
-|POST /Account/Logout|구현 완료|로그아웃 기능이 따로 적혀 있지 않다|
-|/api/me/settings의 llm|구현 완료|FN-042는 PM이 워크스페이스에 등록한다|
-|GET W/ai-config의 PM 제한|구현 완료|FN-042는 다른 멤버도 조회할 수 있다|
 |GET W/dashboard의 upcoming_events, pending_count|구현 예정|FN-029의 출력은 전체 목표, 달성률, 팀원별 Todo다|
-|PUT W/calendar/shared의 PM 제한|구현 예정|FN-026에 누가 지정하는지 없다|
-|일정 취소 자동 감지(event_cancel, 16종의 03)|구현 예정|FN-027은 신규와 수정만 구분한다|
-|audio-chunks(RtcServer가 PC1에 음성 전달)|구현 예정|WBS 5.4는 JWT 확인 뒤 PC1과 WebRTC로 연결하기로 확정했다(12/23)|
 |L3 검색에서 개인 일정 전체 제외(§5)|구현 예정|FN-022는 "타인의" 개인 일정만 제외한다. 본인 개인 일정은 AI 창에서 묻는다|
 |timezone과 워크스페이스 시간대(§5)|일부 구현|세 문서와 ERD에 시간대 설정이 없다. 현재 Ambient 코드는 UTC로 고정했다|
 |상태와 종류 이름|일부 구현|ERD와 이름이 다르다. 아래 표에 나란히 적었다. 어느 쪽으로 맞출지 정한다|
-|목표의 milestones[]|구현 예정|FN-028에는 "목표 기간/마일스톤"이 있고 ERD `team_goals`에는 시작일과 마감일만 있다|
 |C/reject의 reason, Todo의 note와 reason|일부 구현|FN-018, FN-030과 ERD에 사유나 메모가 없다|
-|Todo 완료 근거의 "완료 언급"|구현 예정|WBS 6.7에만 있고 FN-030에는 없다|
-|DELETE /api/me/vault/google의 제한|구현 완료|GitHub ID가 없는 Google 가입자는 400으로 거절된다. FN-037은 연동 해제를 제공한다|
-|Todo 완료 해제 권한(담당자 본인)|구현 예정|FN-030은 "사용자가" 해제한다고만 적었다|
 
-**ERD와 다른 상태 이름** 서버 코드가 이미 쓰는 값이 있어 이 문서에서 임의로 바꾸지 않았다.
+**ERD와 다른 상태 이름** ERD v1.6.0과 SQL 003·006·009를 기준으로 API 표현과 저장 값을 대조한다.
 
-|대상|이 문서|ERD v1.5.4|
+|대상|이 문서|ERD v1.6.0 및 SQL 구현|
 |---|---|---|
-|승인 카드|draft, reconciling, pending, awaiting_consent, approved, rejected, executed|`approval_cards.status` DRAFT, PENDING, APPROVED, REJECTED|
-|외부 실행|synced, pending, failed, not_connected, executed, unknown_result|`external_sync_jobs.status` PENDING, COMPLETED, FAILED|
+|승인 카드|draft, reconciling, pending, awaiting_consent, approved, rejected, executed|`approval_cards.status` draft, reconciling, pending, awaiting_consent, approved, rejected, executed. awaiting_consent는 동의 대기 상태이며 SQL 009는 `proposer_id`와 `consent_round`(기본 1)를 추가한다|
+|외부 실행|queued, executed, failed, unknown_result. 일정 동기화는 synced, pending, failed, not_connected|`external_sync_jobs.status` 기본값 queued(SQL 003), 실행 결과 executed, failed, unknown_result|
 |할 일|open, completion_pending, done|`todos.status` TODO, PENDING_APPROVAL, DONE|
-|초대|valid, expired, revoked, used|`workspace_invitations.status` PENDING, ACCEPTED, EXPIRED, CANCELLED|
-|회의|active, ended|`meetings.status` IN_PROGRESS, RECONCILING, ENDED, APPROVED|
-|자료 종류|minutes, summary, file|`documents.doc_type` MEETING_MINUTES, CHAT_SUMMARY. 파일은 `shared_files`|
+|초대|valid, expired, revoked, used|`workspace_invites.status` ACTIVE, EXPIRED, CANCELLED|
+|회의|active, ended|`meetings.status` IN_PROGRESS, CLOSING, ENDED, APPROVED|
+|자료 종류|minutes, summary, file|`documents.doc_type` MEETING_NOTE, CHAT_SUMMARY. 파일은 `shared_files`|
 
 **아직 API가 없는 기능** DM 첨부파일 올리기와 내려받기(FN-008, 선택), AI 제공자의 키와 접속 주소 등록(FN-042).
 
@@ -336,7 +322,7 @@ RETURNING invite_id, meeting_id;
 
 [구현 완료] FN-008 · `direct_messages` 대화 생성·전송마다 양측의 공통 워크스페이스 활성 멤버십을 검사한다. 탈퇴로 공통 소속이 사라져도 기존 내역은 두 당사자만 읽기 전용으로 조회한다. 모든 1:1 DM은 Ambient 수집·M5·P0/P1·기억·검색에서 제외한다. 자신에게 전송하면 INVALID_RECIPIENT, 공통 소속이 없으면 DM_NOT_ALLOWED다.
 
-[v1.6.0 구현 예정] FN-036 · 채팅에 끌어 놓은 파일은 §3 업로드 검증 후 `shared_files`에 자동 등록한다. SendWorkspaceMessage와 수신 DTO에 file_id?를 추가하고 파일만 있는 메시지도 허용한다. `workspace_messages.file_id`는 같은 워크스페이스의 `shared_files`를 복합 FK `(workspace_id, file_id)`로 참조한다. 자료실 삭제 후에도 메시지에 “삭제된 파일”을 표시한다.
+[v1.6.0 구현 예정] FN-036 · 채팅에 끌어 놓은 파일은 §3 업로드 검증 후 `shared_files`에 자동 등록한다. SendWorkspaceMessage와 수신 DTO에 file_id?를 추가하고 파일만 있는 메시지도 허용한다. `workspace_messages.file_id`는 같은 워크스페이스의 `shared_files`를 복합 FK `(workspace_id, file_id)`로 참조한다. `shared_files.deleted_at`이 설정되면 메시지에 “삭제된 파일”을 표시한다.
 
 ### Voice 1.5와 SignalR 통지
 
@@ -345,7 +331,7 @@ RETURNING invite_id, meeting_id;
 |[v1.5.1 구현 예정]|SignalR /hubs/meeting|JWT, 쿼리 토큰 허용 경로에 명시적으로 추가|
 |[v1.5.1 구현 예정]|호출 StartMeeting(workspaceId, title)|멤버 → {meeting_id, state}, 시작자 저장|
 |[v1.5.1 구현 예정]|호출 JoinMeeting(meetingId)|진행 중 회의에 소속 멤버 참가, 게스트 제외 고유 참가자 수 ≤ 워크스페이스 인원|
-|[v1.5.1 구현 예정]|호출 PauseMeeting(meetingId), ResumeMeeting(meetingId)|시작자이면서 현재 멤버만 녹음 중단·재개, Draft 유지|
+|[2/5 기능 동결 이후로 연기]|호출 PauseMeeting(meetingId), ResumeMeeting(meetingId)|FN-013 · 시작자이면서 현재 멤버만 녹음 중단·재개, Draft 유지|
 |[v1.5.1 구현 예정]|호출 EndMeeting(meetingId)|시작자 전용. 시작자 이탈·연결 장애 시 PM이 강제 종료하거나 종료 권한을 인계받는다. Closing 진입 한 번|
 |[v1.5.3 구현 예정]|수신 ParticipantChanged(meeting_id, participants[])|참여자 접속 상태 통지|
 |[v1.6.0 폐기 예정]|수신 RoomAnswerChunk(request_id, message_id, index, text), RoomAnswerCompleted(message)|채팅 `@puzzle` 답변. 해당 워크스페이스 채팅 그룹 전체, 채팅 허브로 전달|
@@ -359,14 +345,14 @@ RETURNING invite_id, meeting_id;
 |[v1.5.1 구현 예정]|수신 MeetingStateChanged(meeting_id, state, last_uttr_seq?)|경계 고정 후에만 seq 제공|
 |[구현 완료]|수신 AnalysisChanged(job_id, workspace_id, kind, phase, seq)|작업 상태 변경. qa는 질문자 본인, minutes·approval_card는 워크스페이스 그룹(채팅 허브)|
 |[v1.6.0 구현 예정]|수신 ApprovalCardConsentRequested(card_id, consent_round, version)|동의 대상자에게 요청|
-|[v1.6.0 구현 예정]|수신 ApprovalCardConsentUpdated(card_id, consent_round, version, status)|제안자·대상자에게 투표 결과 갱신|
+|[v1.6.0 구현 예정]|수신 ApprovalCardConsentUpdated(card_id, consent_round, version, status, agreed_count, total_count)|제안자·대상자에게 현재 회차 동의 인원과 전체 대상 인원(각각 정수)을 전달해 “2/3 동의”로 표시|
 |[v1.6.0 구현 예정]|수신 NotificationCreated(notification)|§3 설정을 통과한 수신자 본인|
 |[v1.5.1 구현 예정]|수신 CandidateChanged(card)|PC2 검증과 서버 근거 확인 후 Draft 또는 채팅 pending 표시|
 |[v1.5.1 구현 예정]|수신 AnswerChunk(request_id, index, text), AnswerCompleted(result)|질문자 전용, 검증된 answer_stream을 1부터 순서대로 전송, 최종 QA 객체로 동기화|
 |[v1.5.1 구현 예정]|수신 AnswerShared(result)|공유 선택 후 허용된 회의 멤버만 수신|
 |[v1.5.1 구현 예정]|수신 ExecutionChanged(event_id, status, version)|MainServer 실행 결과를 권한 있는 UI에 회신|
 
-회의 전용 이벤트는 회의 허브, 그 밖의 통지는 채팅 허브에서 전달한다. 음성은 JWT로 권한을 확인한 뒤 PC1과 WebRTC로 연결한다(WBS 5.4, 12/23 확정). 연결 절차의 세부 계약은 아직 없다.
+회의 전용 이벤트는 회의 허브, 그 밖의 통지는 채팅 허브에서 전달한다. 음성은 JWT로 권한을 확인한 뒤 클라이언트가 PC1과 WebRTC로 직접 연결한다(WBS 5.4, 12/23 확정). 연결 절차의 세부 계약은 아직 없다.
 
 확장 오버레이 AI 창은 `AnalysisChanged(job_id, workspace_id, kind, phase, seq)`에서 작업별 최신 seq만 반영한다. kind는 minutes, approval_card, qa이며 started에서 “작업중이에요”와 퍼즐 조립 애니메이션을 표시한다. completed·failed는 해당 작업을 제거하고 남은 작업이 없거나 연결이 끊기면 표시를 지운다. 재접속·TTL 만료 시 `GET /api/workspaces/{workspaceId}/ai/active-jobs`로 권한 있는 진행 작업만 복구한다. QA는 질문자에게만 보인다.
 
@@ -374,11 +360,10 @@ RETURNING invite_id, meeting_id;
 
 ## 5. 내부 서비스 API (Server-to-Server)
 
-모든 경로는 내부 서비스 인증과 발신 권한을 검사한다. 다음 표의 이벤트 본문은 [동결본 §2](AI_PIPELINE_SPEC.md)의 원형을 유지한다. 라우팅 정보는 경로·헤더로 분리한다. 내부 질의·검색에는 MainServer가 인증 정보와 현재 ACL로 생성한 `X-Viewer-Id`, `X-Acl-Version`을 전달한다. 클라이언트 제공값은 폐기하고 누락·불일치 시 거부한다.
+음성은 §4의 WebRTC 직접 연결을 사용하며 RtcServer는 오디오 청크를 중계하지 않는다. 모든 내부 API 경로는 내부 서비스 인증과 발신 권한을 검사한다. 다음 표의 이벤트 본문은 [동결본 §2](AI_PIPELINE_SPEC.md)의 원형을 유지한다. 라우팅 정보는 경로·헤더로 분리한다. 내부 질의·검색에는 MainServer가 인증 정보와 현재 ACL로 생성한 `X-Viewer-Id`, `X-Acl-Version`을 전달한다. 클라이언트 제공값은 폐기하고 누락·불일치 시 거부한다.
 
 |상태|발신 → 수신 · 경로|입력 → 응답|
 |---|---|---|
-|[v1.5.2 구현 예정]|RtcServer → PC1 POST /internal/voice/audio-chunks|{workspace_id, meeting_id, uttr_id, seq}와 오디오 청크 → 202|
 |[v1.5.2 구현 예정]|Ambient → MainServer POST /internal/identity-slots|{workspace_id, source_ids[]} → 200 {identity_slots[]} 후보 ID·버전·작업 키 발급|
 |[v1.5.2 구현 예정]|Ambient → MainServer POST /internal/questions/{requestId}/result|P0 QA 진행 청크 또는 동결 최종 결과 → 204, §4 질문자에 전달|
 |[v1.6.0 폐기 예정]|RtcServer → MainServer POST /internal/room-questions|{workspace_id, message_id, question} → 202 {request_id}. audience=workspace로 처리|

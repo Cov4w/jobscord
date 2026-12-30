@@ -2,7 +2,7 @@
 
 ## 1. 문서 개요와 아키텍처 불변 원칙
 
-Phase 2 · WBS 2.6 동결본에 요구사항 정의서·기능 명세서 v1.6.0과 WBS v1.4.0을 반영했다. JSON 변경은 구현 전에 AI·백엔드 담당의 검토가 필요하다. [시스템 구성도](SYSTEM_ARCHITECTURE_DIAGRAM.html)는 배포와 신뢰 경계를, [AI 흐름도](AI_AMBIENT_FLOW_DIAGRAM.html)는 같은 시스템 안의 데이터 경로와 음성 실험 조건을 정의한다. [통합 계획](AMBIENT_AGENT_INTEGRATION_PLAN.html)의 비동기 감지·피드백 구조와 요구사항 정의서(doc1_req, BP-02/03), 기능 명세서(doc2_spec, FN-010~027)를 따른다. 구판의 PC1 분류기 표기와 제공자 선택은 이번 배포에서 아래 배치로 통일한다. 배치 기준은 저장소의 jobscord-architecture-workflow다.
+Phase 2 · WBS 2.6 동결본에 요구사항 정의서·기능 명세서 v1.6.1과 WBS v1.4.8을 반영했다. JSON 변경은 구현 전에 AI·백엔드 담당의 검토가 필요하다. [시스템 구성도](SYSTEM_ARCHITECTURE_DIAGRAM.html)는 배포와 신뢰 경계를, [AI 흐름도](AI_AMBIENT_FLOW_DIAGRAM.html)는 같은 시스템 안의 데이터 경로와 음성 실험 조건을 정의한다. [통합 계획](AMBIENT_AGENT_INTEGRATION_PLAN.html)의 비동기 감지·피드백 구조와 요구사항 정의서(doc1_req, BP-02/03), 기능 명세서(doc2_spec, FN-010~027)를 따른다. 구판의 PC1 분류기 표기와 제공자 선택은 이번 배포에서 아래 배치로 통일한다. 배치 기준은 저장소의 jobscord-architecture-workflow다.
 
 |경로|입력과 처리|결과|
 |---|---|---|
@@ -20,7 +20,7 @@ Phase 2 · WBS 2.6 동결본에 요구사항 정의서·기능 명세서 v1.6.0�
 
 [v1.6.0 폐기 예정] FN-005~007 연락처·차단·연락처 초대와 FN-044~045 포트폴리오 API·테이블은 [API 명세 §3](API_SPEC.md)에 따라 코드 정리와 009+ SQL DROP까지만 유지하며 AI 입력에서 제외한다. FN-002는 초대 URL과 PM 가입 승인으로 통일하고 단일 PM과 기본 채널을 유지한다.
 
-[v1.6.0 구현 예정] FN-008 · `direct_messages` 대화 생성·전송마다 양측의 공통 워크스페이스 활성 멤버십을 검사한다. 탈퇴로 공통 소속이 사라져도 기존 내역은 두 당사자만 읽기 전용으로 조회한다. 모든 1:1 DM은 Ambient 수집·M5·P0/P1·기억·검색에서 제외한다.
+[구현 완료] FN-008 · `direct_messages` 대화 생성·전송마다 양측의 공통 워크스페이스 활성 멤버십을 검사한다. 탈퇴로 공통 소속이 사라져도 기존 내역은 두 당사자만 읽기 전용으로 조회한다. 모든 1:1 DM은 Ambient 수집·M5·P0/P1·기억·검색·질의응답에서 제외한다.
 
 ## 2. 입출력 JSON 계약
 
@@ -214,7 +214,7 @@ Ambient가 로컬 PC2 단일 GPU 앞에서 우선순위별 FIFO를 관리한다.
 
 P0 > P1 > P2 순이다. P2 Aging은 15초 대기마다 가장 오래된 보정 청크 하나에 다음 실행 슬롯을 보장하고 이후 정상 순서로 복귀한다. 유휴 요약은 경합 시 연기한다. 대기 1초 초과 시 Puzzle UI에 대기 상태를 표시한다. SLA 초과는 별도 기록하고 진행 상황을 갱신한다.
 
-[v1.6.0 구현 예정] 확장 오버레이 AI 창은 `AnalysisChanged(job_id, workspace_id, kind, phase, seq)`에서 작업별 최신 seq만 반영한다. kind는 minutes, approval_card, qa이며 started에서 “작업중이에요”와 퍼즐 조립 애니메이션을 표시한다. completed·failed는 해당 작업을 제거하고 남은 작업이 없거나 연결이 끊기면 표시를 지운다. 재접속·TTL 만료 시 `GET /api/workspaces/{workspaceId}/ai/active-jobs`로 권한 있는 진행 작업만 복구한다. QA는 질문자에게만 보인다.
+[구현 완료] 서버의 AnalysisChanged 전송과 active-jobs 조회를 지원한다. UI 표시 연동은 진행 중이다. 확장 오버레이 AI 창은 `AnalysisChanged(job_id, workspace_id, kind, phase, seq)`에서 작업별 최신 seq만 반영한다. kind는 minutes, approval_card, qa이며 started에서 “작업중이에요”와 퍼즐 조립 애니메이션을 표시한다. completed·failed는 해당 작업을 제거하고 남은 작업이 없거나 연결이 끊기면 표시를 지운다. 재접속·TTL 만료 시 `GET /api/workspaces/{workspaceId}/ai/active-jobs`로 권한 있는 진행 작업만 복구한다. QA는 질문자에게만 보인다.
 
 Backpressure 기본 상한은 대기 64건(마지막 8건은 P0 전용)이다. 동일 작업은 병합하고 초과 P1·보정은 DB 작업 기록에서 용량 회복 후 재개한다. 초과 P0는 혼잡 안내와 재시도 선택을 반환한다. PC2 장애 시 실패 안내를 표시하고 외부 전송 없이 채팅·회의·전사 저장·CPU 감지를 독립 유지한다(NFR-13). 복구 시 미확정 최신 버전만 재개한다.
 
