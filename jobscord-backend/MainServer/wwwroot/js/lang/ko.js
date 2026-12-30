@@ -57,7 +57,7 @@ PuzzleLang.ko = {
 
   // 상단 메뉴
   "nav.label": "기본 메뉴",
-  "nav.chat": "팀 대화",
+  "nav.chat": "채팅 채널",
   "nav.meetings": "회의",
   "nav.calendar": "일정표",
   "nav.goals": "목표",
@@ -106,6 +106,9 @@ PuzzleLang.ko = {
   "ai.soon": "AI 기능은 준비 중입니다.",
   "ai.soonHint": "대화에서 일정과 할 일을 찾아 승인 카드로 정리하는 기능을 만들고 있습니다.",
   "ai.waiting": "승인 대기",
+  "ai.ask": "AI 물어보기",
+  "ai.askSoon": "준비 중",
+  "ai.askHint": "질문 기능을 준비하고 있어요",
   "ai.newCard": "새 AI 승인 카드가 도착했습니다.",
   "ai.popTitle": "새 AI 승인 카드",
   "ai.popOpen": "확인",

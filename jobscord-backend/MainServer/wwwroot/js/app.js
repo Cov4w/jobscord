@@ -602,13 +602,15 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.screen === "app" && state.wsId) refreshCards(state.wsId);
 });
 
+// AI 창은 탭 두 개다(UI 설계서 S-07, S-08). 질문을 받는 서버 API가 생길 때까지 AI 물어보기는 막아 두고 안내만 한다(FN-022).
 function aiHtml() {
   const e = state.cards.get(state.wsId);
   const body = e ? '<div id="cards"></div>'
     : currentWs() && !currentWs().done && e === undefined ? loadingHtml()
       : idleArt() + empty(t("ai.soon"), t("ai.soonHint"));
   return `<header class="drh"><span>${logo(20)}</span><h2 id="dh" tabindex="-1">Puzzle AI</h2><button class="ib s" data-a="drw" data-v="" aria-label="${esc(t("ai.close"))}">${ic("x")}</button></header>
-  ${e ? `<h3 class="cardh">${esc(t("ai.waiting"))} <span id="card-n">${e.count}</span></h3>` : ""}<div class="drb">${body}</div>`;
+  <div class="tabs" role="tablist" aria-label="Puzzle AI"><button role="tab" aria-selected="false" aria-disabled="true" data-a="aiask">${esc(t("ai.ask"))}<span class="pill">${esc(t("ai.askSoon"))}</span></button><button role="tab" id="ai-wait" aria-selected="true" aria-controls="ai-body">${esc(t("ai.waiting"))}${e ? ` <span id="card-n">${e.count}</span>` : ""}</button></div>
+  <div class="drb" id="ai-body" role="tabpanel" aria-labelledby="ai-wait">${body}</div>`;
 }
 
 function mountCards() {
@@ -1186,6 +1188,7 @@ const ACTIONS = {
       renderTop();
     } else (was === "ct" ? $(".ctb") : $("#fab"))?.focus();
   },
+  aiask: () => toast(t("ai.askHint")),
   // D-9: PM이 완료한 워크스페이스를 다시 진행 중으로 돌린다.
   reopen: (v, b) => busy(b, async () => {
     const id = state.wsId;
