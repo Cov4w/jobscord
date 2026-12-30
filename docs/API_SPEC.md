@@ -1,10 +1,10 @@
-# Puzzle API 명세서 · WBS 2.4 · v1.5.3
+# Puzzle API 명세서 · WBS 2.4 · v1.6.0
 
 ## 1. 개요 · 서버 토폴로지 · 공통 규약
 
-[AI 파이프라인 동결본](AI_PIPELINE_SPEC.md) §2의 JSON, §3의 감지·실행 범위, §4의 종료 순서를 따른다. [구현 완료]는 현재 코드 기준이며 [v1.5.1 구현 예정], [v1.5.2 구현 예정], [v1.5.3 구현 예정]은 신규 경로·전송 규약을 포함한 구현 기준이다. 저장소와 코드 식별자에는 이전 이름 Jobscord가 남아 있다.
+[AI 파이프라인 동결본](AI_PIPELINE_SPEC.md) §2의 JSON, §3의 감지·실행 범위, §4의 종료 순서를 따른다. [구현 완료]는 현재 코드 기준이며 [v1.5.1 구현 예정], [v1.5.2 구현 예정], [v1.5.3 구현 예정], [v1.6.0 구현 예정]은 신규 경로·전송 규약을 포함한 구현 기준이다. 저장소와 코드 식별자에는 이전 이름 Jobscord가 남아 있다.
 
-**v1.5.3 (2026-12-28)** 팀 결정과 화면에 필요한 항목을 반영했다. [v1.5.3 구현 예정] 표시는 계약 초안이며 구현 전에 백엔드 담당의 검토가 필요하다.
+**v1.6.0 (2026-12-30)** 요구사항 정의서·기능 명세서 v1.6.0과 WBS v1.4.0 기준이다. [v1.6.0 폐기 예정]은 정리 대상이며 신규 연동에서 제외한다.
 
 **기능의 기준**은 요구사항 정의서, 기능 명세서, WBS다. 세 문서에 근거가 없는 API는 넣지 않는다. 이미 구현했거나 이전 판에 있던 것 중 근거를 확인해야 하는 항목은 §3 끝의 「세 문서에서 근거를 확인할 항목」에 모았다. 화면 규칙은 [UI 설계서](UI_SPEC.md)를 따른다.
 
@@ -20,7 +20,7 @@
 내부 포트는 배포 설정으로 결정한다. PC2의 DB 쓰기, MCP 직접 호출, 외부 LLM 자동 폴백을 금지한다.
 
 - MainServer는 OAuth 로그인 쿠키를 사용한다. 보호된 API는 미인증 시 401이다. RtcServer REST는 `Authorization: Bearer <jwt>`, SignalR은 같은 헤더 또는 `?access_token=<jwt>`를 사용한다. 현재 쿼리 추출은 `/hubs/chat` 경로에 한정한다. 사용자 GUID는 `jobscord:user_id` 우선, 없으면 `ClaimTypes.NameIdentifier`에서 읽는다.
-- 비로그인 초대 방문 시 “워크스페이스의 참여를 위해서는 로그인이 필요합니다.”를 표시하고 로그인 후 초대를 재검증한다.
+- 비로그인 워크스페이스 초대 방문 시 “워크스페이스의 참여를 위해서는 로그인이 필요합니다.”를 표시하고 로그인 후 초대를 재검증한다.
 - 워크스페이스 데이터는 서버가 검증한 `WHERE workspace_id = $1`과 활성 멤버십·원문 ACL로 먼저 제한한다. 신규 변경 요청은 `Idempotency-Key`, 실행 기록은 `event_id`로 중복을 막는다(§7).
 - UTF-8 JSON, 시각은 UTC RFC 3339, `?`는 현행 DTO에서 nullable, 예정 API에서는 생략 가능이다. AI 계약의 ID는 불투명 문자열, 정수는 양의 안전 정수다. 추가 속성·null·타입/열거값 오류를 거부한다.
 
@@ -58,7 +58,7 @@
 |[구현 완료]|GET /api/me|쿠키|— → 200 MeResponse, 클레임·사용자 없으면 401|
 |[구현 완료]|DELETE /api/me/github|쿠키|— → 204, Google 연결 조건 미충족 등 해제 실패 400|
 |[구현 완료]|POST /api/me/rtc-token|쿠키|— → 200 RtcTokenResponse|
-|[구현 완료]|GET /api/users|쿠키|— → 200 UserDto[] 본인과 같은 워크스페이스 멤버(Google 계정). [전환 예정/폐기 대상] login에 이메일이 들어 있어 응답에서 제거 필요, §3 연락처로 전환|
+|[구현 완료]|GET /api/users|쿠키|— → 200 UserDto[] 본인과 같은 워크스페이스 멤버(Google 계정). [전환 예정/폐기 대상] login에 이메일이 들어 있어 응답에서 제거 필요, §3 멤버 목록으로 전환|
 |[구현 완료]|GET /api/workspaces|쿠키|— → 200 WorkspaceDto[] 본인 소속|
 |[구현 완료]|POST /api/workspaces|쿠키|CreateWorkspaceRequest {name, repositoryUrl?} → 200 WorkspaceDto, 생성자 자동 가입, 검증 실패 400|
 |[구현 완료]|PUT /api/workspaces/{workspaceId:guid}/repository|쿠키·멤버|UpdateWorkspaceRepositoryRequest {repositoryUrl?} → 200 WorkspaceDto, 403 비멤버, 400 URL 오류, 404 갱신 대상 없음|
@@ -98,22 +98,12 @@
 
 ## 3. MainServer REST API (`:5088`) — 구현 현황과 예정
 
-쿠키 필수. `W`는 `/api/workspaces/{workspaceId}`, `C`는 `W/ai-cards/{cardId}`, `M`은 `W/meetings/{meetingId}`다. 기본 권한은 활성 멤버, 개인 경로는 본인, 검토자는 활성 멤버 누구나다. 회의록 최종 승인과 Todo 완료 승인만 PM이 한다. 별도 표기 없는 성공은 200, 변경 충돌은 409다.
+별도 공개 경로와 게스트 교환 외 쿠키 필수. `W`는 `/api/workspaces/{workspaceId}`, `C`는 `W/ai-cards/{cardId}`, `M`은 `W/meetings/{meetingId}`다. 기본 권한은 활성 멤버, 개인 경로는 본인, 일반 검토자는 활성 멤버다. 카드 검토는 아래 v1.6.0 제안자 권한을 적용한다. 회의록 최종 승인과 Todo 완료 승인만 PM이 한다. 별도 표기 없는 성공은 200, 변경 충돌은 409다.
 
 |상태|경로|권한·입력 → 결과|
 |---|---|---|
-|[v1.5.2 구현 예정]|GET /api/me/contact-requests|FN-005~007 · 본인이 받은 친구 요청 목록|
-|[v1.5.2 구현 예정]|POST /api/me/contact-requests|{email} → 가입 여부와 무관하게 동일한 202 빈 응답|
-|[v1.5.2 구현 예정]|POST /api/me/contact-requests/{requestId}/accept|수신자 → 상호 연락처 등록 204|
-|[v1.5.2 구현 예정]|POST /api/me/contact-requests/{requestId}/reject|수신자 → 거절 204|
-|[v1.5.2 구현 예정]|POST W/contact-invitations|PM {user_id} → 상호 연락처에 팀 초대 발송 201|
-|[v1.5.2 구현 예정]|GET /api/me/invitations|본인이 받은 팀 초대 목록|
-|[v1.5.2 구현 예정]|POST /api/me/invitations/{invitationId}/accept|수신자 → 가입 요청 202 {request_id}, PM 최종 승인 대기|
-|[v1.5.2 구현 예정]|GET /api/me/contacts|상호 연락처 목록|
-|[v1.5.2 구현 예정]|DELETE /api/me/contacts/{userId}|상호 연락처 해제 204|
-|[v1.5.2 구현 예정]|GET /api/me/blocks/{userId}|본인의 차단 여부 {blocked}|
-|[v1.5.2 구현 예정]|PUT /api/me/blocks/{userId}|차단 204|
-|[v1.5.2 구현 예정]|DELETE /api/me/blocks/{userId}|차단 해제 204|
+|[v1.6.0 폐기 예정]|/api/contacts/*, /api/users/blocks/*, /api/me/contact-requests/*, /api/me/contacts/*, /api/me/blocks/*, W/contact-invitations, /api/me/invitations/*|FN-005~007 · 연락처·차단·친구 요청·연락처 초대 및 생성 시 invite_user_ids 입력 포함|
+|[v1.6.0 폐기 예정]|/api/portfolios/*, /api/me/portfolio, /api/me/portfolio/merge, W/me/portfolio|FN-044~045 · 조회·수정·병합|
 |[구현 완료]|POST W/invites|PM {expires_at} → 201 {invite_id, url, expires_at}|
 |[구현 완료]|DELETE W/invites/{inviteId}|PM → 즉시 취소 204|
 |[구현 완료]|POST /api/invites/{inviteId}/reissue-requests|로그인 사용자, 만료 링크 → 202 {request_id}|
@@ -123,9 +113,30 @@
 |[v1.5.3 구현 예정]|PUT W/pms|PM {user_ids:[한 명]} → {user_ids:[한 명]}. PM은 항상 1명이며 기존 PM은 일반 멤버가 된다. 0명·2명 이상 400 SINGLE_PM_REQUIRED. 현재 코드는 여러 명을 허용하고 과반수 규칙을 검사하므로 수정 필요|
 |[구현 완료]|POST W/archive|PM, 완료 상태 {category} → {workspace_id, category}|
 |[구현 완료]|GET /api/me/archives|category? → 본인 완료 워크스페이스 목록|
-|[v1.5.1 구현 예정]|POST /api/me/portfolio/merge|{workspace_id, item_ids[]} → 선택한 허용 항목만 병합 {merged_ids[]}|
 
-새 초대 정책 배포 시 §2의 ID 직접 가입을 차단한다. PM 변경은 멤버 수와 함께 잠그고 검사한다.
+[v1.6.0 구현 예정] FN-002는 초대 링크 URL → 로그인 → 가입 요청 → PM 승인으로 통일한다. ID 직접 가입을 차단하고 단일 PM과 기본 채널을 유지한다. PM 변경은 멤버 수와 함께 잠그고 검사한다.
+
+[v1.6.0 폐기 예정] `contact_requests`, `contacts`, `user_blocks`, `workspace_contact_invitations`, `portfolios`는 코드 정리 및 009+ SQL DROP까지만 유지한다.
+
+### 외부 게스트 1회용 회의 URL (FN-046 · 필수)
+
+|상태|경로|입력 → 결과|
+|---|---|---|
+|[v1.6.0 구현 예정]|POST M/guest-invites|시작자·PM → 201 {invite_id, url, expires_at}. 초대 링크 화면을 재사용한다|
+|[v1.6.0 구현 예정]|DELETE /api/workspaces/{workspaceId}/meetings/{meetingId}/guest-invites/{inviteId}|시작자·PM → 미사용 링크 회수 204|
+|[v1.6.0 구현 예정]|POST /api/meeting-guest-invites/{token}/exchange|로그인 없이 {nickname, subtitle_lang(ko 또는 en)} → 단기 순환 Guest JWT|
+
+`meeting_guest_invites(invite_id, meeting_id, workspace_id, token_hash, created_by, expires_at, used_at, revoked_at)`에 해시만 저장한다. 같은 트랜잭션에서 회의 행을 잠그고 실제 진행 중인지 확인한다. 예약 시작 전에는 소비하지 않는다. 아래 갱신이 한 행을 반환하고 커밋된 경우만 발급한다.
+
+```sql
+UPDATE meeting_guest_invites SET used_at = now()
+WHERE token_hash = $1 AND used_at IS NULL AND revoked_at IS NULL AND expires_at > now()
+RETURNING invite_id, meeting_id;
+```
+
+`role=guest`의 권한 범위는 `meeting_id` 하나다. 전용 회의 연결에서 해당 음성·실시간 자막만 허용하고 모든 워크스페이스 REST·SignalR은 403 Forbidden이다. 멤버 정원·승인·동의에서 제외한다. 종료 전이와 원자적으로 세션·갱신을 무효화하고 게스트 SignalR·WebRTC를 끊으며 PC1 음성 수집도 차단한다.
+
+### 승인 카드와 AI 질의
 
 |상태|경로|입력 → 결과|
 |---|---|---|
@@ -135,6 +146,8 @@
 |[구현 완료]|POST /api/workspaces/{workspaceId}/ai-cards/{cardId}/approve|검토자 {expected_version, form?} → 202 {card, event_id, execution_status, result_id, error}. 담당자 미확정 400 UNASSIGNED|
 |[구현 완료]|POST C/reject|검토자 {expected_version, reason?} → rejected 카드, 실행 없음|
 |[구현 완료]|POST C/retry|검토자 {expected_version, event_id} → 202 실패 단계 재개. 응답은 승인과 같음. 외부 실행 결과를 알 수 없으면 409 UNKNOWN_RESULT|
+|[v1.6.0 구현 예정]|POST C/consent|현재 회차 대상자 {decision: "agree" \| "reject", version} → {card_id, consent_round, status, version}. 권한 없음 403, 이전 버전·회차 409|
+|[v1.6.0 구현 예정]|GET W/ai/active-jobs|→ {job_id, workspace_id, kind, phase, seq}[]|
 |[v1.5.1 구현 예정]|GET M/minutes|→ {title, body, version, status}|
 |[v1.5.1 구현 예정]|PATCH M/minutes|검토자 {expected_version, body} → 갱신 회의록|
 |[v1.5.1 구현 예정]|POST M/minutes/approve|PM {expected_version} → 최종 승인 {status, audio_deleted_at}|
@@ -142,14 +155,25 @@
 |[v1.5.1 구현 예정]|GET W/ai/questions/{requestId}|질문자 → §5 QA 결과 또는 처리 중 202|
 |[v1.5.1 구현 예정]|POST W/ai/questions/{requestId}/share|질문자 {meeting_id} → 수신자별 원문 ACL 재검사 후 shared 결과, 미허용 전송 차단|
 
-- UI가 경로로 card_id를, 본문으로 입력 버전과 편집값을 보낸다. MainServer는 pending과 버전을 조건부 검사한다. 카드는 항목 하나에 한 장이며 멤버 누구나 승인·수정·반려한다. 화자 겹침·대명사 모호 시 `UNASSIGNED`로 표시하고 사람이 유효 멤버를 지정할 때까지 배정 승인·실행을 차단한다.
+**[v1.6.0 구현 예정] 승인 카드** `pending → awaiting_consent → approved → executed`. 음성 일정 미리보기(FN-016)와 PM 전용 회의록·Todo 완료 승인은 별도 절차다.
+
+1. MainServer가 발화자(멀티턴은 첫 발화자)를 카드의 `proposer_id`로 지정한다. 화자가 모호하거나 게스트 발화·종료 보정으로 생성된 경우 회의 시작자 또는 워크스페이스 PM을 지정한다. 활성 멤버인 제안자만 pending 카드의 수정·승인·반려가 가능하다.
+2. 1차 승인 시 제안자와 게스트를 제외한 활성 멤버 중 일정은 지정 참여자(미지정 시 전원), Todo는 담당자들, 결정·요약은 전원을 `approval_card_consents(card_id, consent_round, user_id, decision, decided_at)`에 고정한다. 처음부터 대상이 없으면(1인 팀·본인 Todo) 즉시 승인·실행 절차로 간다.
+3. `awaiting_consent`에서는 내용 수정·자동 병합을 금지한다. 현재 회차 대상자만 투표하며 전원 동의가 필요하다. 한 명이라도 거절하면 해당 표를 보존하고 즉시 rejected로 종료한다. 변경이 필요하면 반려 후 재생성한다.
+4. 이탈로 대상이 비거나 제안자·필수 담당자가 이탈하면 자동 승인 없이 PM을 새 제안자로 지정하고 pending으로 돌린다. `consent_round`를 올려 이전 표를 무효화한다. 미승인 만료는 최초 `created_at`부터 30일이다.
+5. 마지막 동의(최초 대상이 없으면 1차 승인)와 `approval_cards.status = 'approved'`, `external_sync_jobs` 대기 행을 한 트랜잭션으로 커밋한다. `(proposer_id, version, idempotency_key)`를 고정하고 커밋 후 제안자의 OAuth 토큰으로 비동기 MCP를 호출한다.
+
+1차 승인 후 동의 대기 중에는 외부 실행을 시작하지 않는다. §4의 동의 이벤트로 진행을 갱신한다. executed는 즉시 오버레이와 재접속 기본 목록에서 제거하고 `approval_cards`·`activity_logs`에 보존한다. 이력 또는 `includeExecuted=true`로 조회한다. failed는 재시도용으로, unknown_result는 “외부 결과 확인 필요 (자동 재전송 차단)”으로 계속 표시한다.
+
+- 화자 겹침·대명사 모호 시 `UNASSIGNED`로 표시하고 사람이 유효 멤버를 지정할 때까지 배정 승인·실행을 차단한다.
 - 회의록 검토 완료 후 PM의 최종 확인에 원음 삭제 동의를 포함한다. 승인 직후 원음을 삭제하고 미승인 원음은 회의 종료 7일 후 자동 만료한다. 전사는 별도 보존한다.
-- `@puzzle` 또는 AI 버튼은 M5를 우회해 P0만 호출한다. 행동 후보를 중복 생성하지 않는다. AI 창과 회의의 답변은 질문자에게만, 채팅 `@puzzle`의 답변은 같은 채팅방에 보낸다(아래 v1.5.3). 답변은 결정·근거·상태와 출처를 표시한다. UI의 ‘논의중’에 대응하는 전송값은 `[논의 중]`이다.
+- [v1.6.0 구현 예정] 명시적 L1~L3 질의는 오버레이 AI 창 ‘AI 물어보기’ 탭(FN-022, WBS 7.5)에서만 M5를 우회해 P0로 직행한다. P0와 ACL 백엔드가 준비될 때까지 진입을 막는다. 행동 후보를 중복 생성하지 않는다. 답변은 결정·근거·상태와 출처를 표시한다. UI의 ‘논의중’에 대응하는 전송값은 `[논의 중]`이다.
 
 |상태|경로|입력 → 결과|
 |---|---|---|
 |[v1.5.1 구현 예정]|GET W/resources|→ {resource_id, title, file_id}[]|
-|[v1.5.1 구현 예정]|POST W/resources|multipart file, title → 201 {resource_id, file_id}. 1개당 100MB 초과 413 FILE_TOO_LARGE, 실행 파일 400 FILE_TYPE_BLOCKED|
+|[v1.6.0 구현 예정]|POST W/resources|FN-036 필수 · multipart file, title? → 201 {resource_id, file_id}. 스트리밍 중 100 MiB 초과 413 FILE_TOO_LARGE, 매직 바이트와 MIME 불일치·실행 확장자 또는 실행 형식 400 FILE_TYPE_BLOCKED|
+|[v1.6.0 구현 예정]|GET W/resources/{resourceId}/preview|멤버만 PNG/JPEG/WebP/GIF, 샌드박스 PDF, 정화한 Markdown/Text 미리보기 허용. SVG·HTML은 미리보기 금지, 다운로드만 허용(Content-Disposition: attachment)|
 |[v1.5.1 구현 예정]|DELETE W/resources/{resourceId}|전 멤버 가능, 클라이언트 재확인 후 파일 삭제 204|
 |[v1.5.2 구현 예정]|GET W/resources/{resourceId}?language=ko|FN-034 · 원문 버전·언어별 번역 캐시 재사용, 실패한 부분만 재시도|
 |[구현 완료]|GET W/github/activities?branch=|FN-035 · 연결 저장소 브랜치 목록 및 선택 브랜치별(또는 전체) 커밋·PR 이력 조회|
@@ -172,8 +196,6 @@
 |[v1.5.2 구현 예정]|GET W/role-proposals|PM → 분배안 목록|
 |[v1.5.2 구현 예정]|PATCH W/role-proposals/{proposalId}|PM {expected_version, assignments[]} → 수정 분배안|
 |[v1.5.2 구현 예정]|POST W/role-proposals/{proposalId}/accept|PM {expected_version} → 담당자별 개인 Todo 일괄 생성 {todo_ids[]}, 재수락 409 PROPOSAL_ALREADY_ACCEPTED|
-|[v1.5.2 구현 예정]|GET W/me/portfolio|FN-044 · 본인 포트폴리오|
-|[v1.5.2 구현 예정]|PUT W/me/portfolio|본인 {item_ids[]} → 갱신 포트폴리오|
 |[v1.5.2 구현 예정]|GET W/me/activities|본인 활동 이력|
 |[구현 완료]|GET W/ai-config|FN-042 · PM → 워크스페이스별 {provider, model, configured}|
 |[구현 완료]|PATCH W/ai-config|PM {provider, model} → 환경 정책 내 설정 갱신|
@@ -187,16 +209,16 @@
 
 확정 일정 DTO는 `{event_id, scope, owner_id, title, start, end, version}`이다. 서버가 personal은 본인 ID, team은 워크스페이스 ID로 owner_id를 지정한다. all은 조회 전용이다. 외부 매핑은 §6을 따른다.
 
-**FN-042** 개발·테스트(v1.5.3)는 로컬 PC2(RTX 3070 8GB, Qwen4) 단독으로 토큰 비용 0원이며 외부 자동 폴백을 금지한다. 실제 배포에서는 Stateless 추론 계층 뒤에 팀별 외부 상용 API(BYOK)를 교체 연결할 수 있다. 개인 설정은 팀 정책을 따른다.
+**FN-042** 개발·테스트(v1.6.0)는 로컬 PC2(RTX 3070 8GB, Qwen4) 단독으로 토큰 비용 0원이며 외부 자동 폴백을 금지한다. 실제 배포에서는 Stateless 추론 계층 뒤에 팀별 외부 상용 API(BYOK)를 교체 연결할 수 있다. 개인 설정은 팀 정책을 따른다.
 
-### v1.5.3 화면 연동 보완
+### v1.6.0 화면 연동 보완
 
 화면에 필요한데 앞의 표에 없던 항목이다. 변경 요청의 버전 충돌, 멱등 키, 권한 검사는 위와 같다.
 
 |상태|경로|권한·입력 → 결과|
 |---|---|---|
 |[v1.5.3 구현 예정]|GET W/ai-cards, GET C|기존 응답에 아래 `view`를 추가|
-|[v1.5.3 구현 예정]|POST C/correct|멤버 {expected_version} → 잡담으로 정정. fp_fix로 기록하고 실행 없이 닫음. 반려와 구분|
+|[v1.6.0 구현 예정]|POST C/correct|pending 제안자 {expected_version} → 잡담으로 정정. fp_fix로 기록하고 실행 없이 닫음. 반려와 구분|
 |[v1.5.3 구현 예정]|GET W/meetings|state=active\|ended, cursor? → {meeting_id, title, state, started_by, started_at, ended_at?, participant_count, member_count, pending_event_count, minutes_status}[]|
 |[v1.5.3 구현 예정]|GET M/participants|→ {user_id, name, avatar_url}[]|
 |[v1.5.3 구현 예정]|GET M/transcript|after_seq?, limit? → 확정 자막 VoiceUtteranceEvent[], 늦게 들어온 참가자와 재연결에 사용|
@@ -205,30 +227,24 @@
 |[v1.5.3 구현 예정]|POST W/todos/{todoId}/completion-requests|담당자 {expected_version, note?, file_ids[]?} → completion_pending. 완료 표시와 결과 파일 게시가 모두 이 경로를 사용|
 |[v1.5.3 구현 예정]|POST W/todos/{todoId}/approve-completion|PM {expected_version} → done, 달성률 재계산|
 |[v1.5.3 구현 예정]|POST W/todos/{todoId}/keep-open|PM {expected_version, reason?} → open|
-|[v1.5.3 구현 예정]|POST /api/me/contact-requests|기존 입력에 message? 추가|
-|[v1.5.3 구현 예정]|GET /api/me/blocks|차단 목록 {user_id, name, avatar_url}[]|
-|[v1.5.3 구현 예정]|POST /api/workspaces|기존 입력에 invite_user_ids[]? 추가 → 생성과 동시에 상호 연락처에 초대 발송. 응답 failed_invite_user_ids[], 일부 실패해도 생성은 유지|
 |[v1.5.3 구현 예정]|GET /api/workspaces|각 항목에 my_role, status(active 또는 completed) 추가. 완료한 워크스페이스도 포함|
 |[v1.5.3 구현 예정]|GET /api/invites/{inviteId}|로그인 불필요 → {workspace_name, status}. status는 valid, expired, revoked, used. 그 밖의 정보는 비공개|
 |[v1.5.3 구현 예정]|GET W/invites|PM → {invite_id, url, expires_at, single_use, status}[]|
 |[v1.5.3 구현 예정]|POST W/invites|기존 입력에 single_use? 추가|
 |[구현 완료]|GET W/join-requests, GET W/reissue-requests|PM → 대기 중인 요청 {request_id, invite_id, user_id, name, avatar_url}[]|
 |[구현 완료]|POST W/join-requests/{requestId}/reject|PM → 204, 이미 처리한 요청은 409 REQUEST_NOT_PENDING|
-|[v1.5.3 구현 예정]|POST W/reopen|PM → 완료한 워크스페이스를 active로 전환. 완료 상태의 변경 요청은 409 WORKSPACE_COMPLETED(재개와 포트폴리오 반영 제외)|
-|[v1.5.3 구현 예정]|PUT W/me/portfolio|기존 입력에 languages[]?, role?, skills[]? 추가. 완료 전에도 활동 기록 반영 가능|
+|[v1.5.3 구현 예정]|POST W/reopen|PM → 완료한 워크스페이스를 active로 전환. 완료 상태의 변경 요청은 409 WORKSPACE_COMPLETED(재개 제외)|
 |[v1.5.3 구현 예정]|GET·PUT /api/me/profile|본인 {name, bio?, skills[], projects[]}|
 |[v1.5.3 구현 예정]|GET W/resources|q?, type?, from?, to? → 기존 항목에 type, size, uploaded_by, created_at 추가. type은 minutes, summary, file|
 |[v1.5.3 구현 예정]|GET W/resources/{resourceId}/download|멤버 → 파일 스트림|
-|[v1.5.3 구현 예정]|POST W/translations|{items:[{type, id}], language} → {items:[{type, id, text, status}]}. type은 FN-041의 대상(채팅·DM 메시지, 승인 카드, AI 답변, 회의록·대화 요약, 알림, 일정, Todo, 목표, 포트폴리오)이다. 원문·언어별 캐시 재사용|
+|[v1.5.3 구현 예정]|POST W/translations|{items:[{type, id}], language} → {items:[{type, id, text, status}]}. type은 FN-041의 대상(워크스페이스 채팅 메시지, 승인 카드, AI 답변, 회의록·대화 요약, 알림, 일정, Todo, 목표)이다. 원문·언어별 캐시 재사용|
 
 **세 문서에서 근거를 확인할 항목** 요구사항 정의서, 기능 명세서, WBS에 없거나 다르다. 임의로 고치지 않고 모아 두었다. 팀이 정하면 원문을 먼저 고친 뒤 이 문서에 반영한다. ERD는 테이블 및 관계 설계 명세서 v1.5.4다.
 
 |항목|상태|확인할 것|
 |---|---|---|
-|승인하지 않은 카드의 30일 만료|목록에서 숨김만 구현|WBS 변경 이력(v1.3.1)에 "장기 미승인 만료"만 있다. 30일은 세 문서와 ERD에 없다|
 |PauseMeeting, ResumeMeeting|구현 예정|FN-013에는 시작과 종료만 있다|
 |POST W/archive의 category, GET /api/me/archives의 category|구현 완료|FN-003의 완료 처리와 ERD에 분류가 없다|
-|POST /api/me/portfolio/merge의 item_ids|구현 예정|FN-045는 직접 고르지 않고 자동으로 종합한다|
 |워크스페이스 생성의 repositoryUrl|구현 완료|FN-002의 입력에 없다. FN-038의 연결 대상 저장소(선택)와 ERD `workspaces.repository_url`에는 있다|
 |reissue-requests와 새 링크 24시간|구현 완료|WBS 4.2 비고에 "재발급"만 있다. ERD에 없다|
 |GET /Account/Login/GitHub로 가입·로그인|구현 완료|FN-001은 구글 계정 하나로 가입·로그인한다. FN-038은 설정의 연동 버튼 하나다|
@@ -240,21 +256,19 @@
 |일정 취소 자동 감지(event_cancel, 16종의 03)|구현 예정|FN-027은 신규와 수정만 구분한다|
 |audio-chunks(RtcServer가 PC1에 음성 전달)|구현 예정|WBS 5.4는 JWT 확인 뒤 PC1과 WebRTC로 연결하기로 확정했다(12/23)|
 |L3 검색에서 개인 일정 전체 제외(§5)|구현 예정|FN-022는 "타인의" 개인 일정만 제외한다. 본인 개인 일정은 AI 창에서 묻는다|
-|모든 1:1 DM의 AI 제외(§5)|구현 예정|FN-008과 FN-022는 "타인의" DM, 승인 정책은 DM 전체를 제외한다|
 |timezone과 워크스페이스 시간대(§5)|일부 구현|세 문서와 ERD에 시간대 설정이 없다. 현재 Ambient 코드는 UTC로 고정했다|
 |상태와 종류 이름|일부 구현|ERD와 이름이 다르다. 아래 표에 나란히 적었다. 어느 쪽으로 맞출지 정한다|
 |목표의 milestones[]|구현 예정|FN-028에는 "목표 기간/마일스톤"이 있고 ERD `team_goals`에는 시작일과 마감일만 있다|
 |C/reject의 reason, Todo의 note와 reason|일부 구현|FN-018, FN-030과 ERD에 사유나 메모가 없다|
 |Todo 완료 근거의 "완료 언급"|구현 예정|WBS 6.7에만 있고 FN-030에는 없다|
 |DELETE /api/me/vault/google의 제한|구현 완료|GitHub ID가 없는 Google 가입자는 400으로 거절된다. FN-037은 연동 해제를 제공한다|
-|`@puzzle` 답변의 visibility|구현 예정|AI_PIPELINE_SPEC 안에서 서로 다르다. 형식 설명은 처음부터 shared, 프롬프트 문구는 private이다. FN-022는 같은 채팅창에 보인다|
 |Todo 완료 해제 권한(담당자 본인)|구현 예정|FN-030은 "사용자가" 해제한다고만 적었다|
 
 **ERD와 다른 상태 이름** 서버 코드가 이미 쓰는 값이 있어 이 문서에서 임의로 바꾸지 않았다.
 
 |대상|이 문서|ERD v1.5.4|
 |---|---|---|
-|승인 카드|draft, reconciling, pending, approved, rejected, executed|`approval_cards.status` DRAFT, PENDING, APPROVED, REJECTED|
+|승인 카드|draft, reconciling, pending, awaiting_consent, approved, rejected, executed|`approval_cards.status` DRAFT, PENDING, APPROVED, REJECTED|
 |외부 실행|synced, pending, failed, not_connected, executed, unknown_result|`external_sync_jobs.status` PENDING, COMPLETED, FAILED|
 |할 일|open, completion_pending, done|`todos.status` TODO, PENDING_APPROVAL, DONE|
 |초대|valid, expired, revoked, used|`workspace_invitations.status` PENDING, ACCEPTED, EXPIRED, CANCELLED|
@@ -277,7 +291,7 @@
     "changes": [{"field": "start", "before": "2027-01-08T05:00:00Z", "after": "2027-01-08T06:00:00Z"}],
     "similar_events": [],
     "source": {"label": "팀 대화", "speaker": "<speaker-label>", "at": "2027-01-05T01:00:00Z", "group_id": "<source-group-id>"},
-    "targets": [{"service": "internal"}, {"service": "google_calendar", "account": "workspace", "connected": true}]
+    "targets": [{"service": "internal"}, {"service": "google_calendar", "account": "proposer", "connected": true}]
   }
 }
 ```
@@ -288,7 +302,19 @@
 
 **일정** `POST W/events`, `PATCH W/events/{eventId}`, `GET W/calendar`에 all_day, attendee_ids[], description을 추가한다. 응답에는 kind(event, meeting, todo)와 sync_status(synced, pending, failed, not_connected)를 넣는다. 회의 일정 후보에는 speaker, quote, change(create, update, cancel)를 넣는다. `POST W/meeting-reservations`에는 attendee_ids[]를 추가한다.
 
-**채팅 `@puzzle`** 멤버가 `@puzzle`로 시작하는 메시지를 보내면 RtcServer가 원문을 저장·전송하고 MainServer에 질문을 넘긴다. 답변은 질문자가 아니라 **채팅방 멤버 모두가 볼 수 있는 자료로만** 만든다. 개인 일정, 1:1 메시지, 비공개 포트폴리오는 검색 전에 제외한다. 개인 일정을 물으면 답하지 않고 `private_scope:true`를 보내 AI 창으로 안내한다. 완성된 답은 발신자 `puzzle_ai`인 채팅 메시지로 저장해 이전 대화에서도 보인다.
+[v1.6.0 폐기 예정] 채팅 `@puzzle` 호출, `RoomAnswerChunk`·`RoomAnswerCompleted`, `/internal/room-questions`, `puzzle_ai` 메시지 저장·전송을 폐기한다.
+
+### 통합 알림 (FN-047 · 필수)
+
+|상태|경로|입력 → 결과|
+|---|---|---|
+|[v1.6.0 구현 예정]|GET /api/notifications|본인 → {id, category, payload, created_at, read_at?}[]|
+|[v1.6.0 구현 예정]|POST /api/notifications/{id}/read|본인 알림 읽음 204|
+|[v1.6.0 구현 예정]|POST /api/notifications/read-all|본인 전체 읽음 204|
+|[v1.6.0 구현 예정]|GET /api/me/notification-settings|본인 → 아래 설정 전체|
+|[v1.6.0 구현 예정]|PATCH /api/me/notification-settings|본인 → 지정한 boolean만 변경하고 전체 설정 반환|
+
+`notifications`는 `UNIQUE(user_id, dedup_key)`로 중복을 막는다. `user_notification_settings`에 사용자별 전체 enabled와 chat_dm, approval_consent, meeting, schedule_deadline, todo를 저장한다. 전체 OFF가 우선한다. 일정·Todo 수정 또는 삭제 시 기존 예약 알림을 취소하고 발송 직전 활성 멤버십과 설정을 재검사한다. 알림을 꺼도 동의 대상과 전원 동의 요건은 유지한다.
 
 ## 4. RtcServer REST & SignalR Hub (`:5130`)
 
@@ -308,7 +334,9 @@
 
 인증 실패 401. limit은 정수 쿼리로 기본 50, 1~100으로 보정하며 파싱 오류는 400이다. 사용자·워크스페이스는 GUID다. 전송 시 빈 값·공백은 무시한다. `MaxMessageLength = 2000`(.NET string.Length) 초과 또는 입장·단체 전송 시 비멤버이면 HubException이다.
 
-**v1.5.2 DM 전환 가드** 조회·전송 시 자기 자신은 INVALID_RECIPIENT, 어느 한쪽이 차단했거나 공통 팀원도 상호 연락처도 아니면 DM_NOT_ALLOWED로 거부한다. 전송·수신·내역에 첨부파일 목록 `attachments[]`을 지원하며 다운로드에도 같은 권한을 검사한다.
+[v1.6.0 구현 예정] FN-008 · `direct_messages` 대화 생성·전송마다 양측의 공통 워크스페이스 활성 멤버십을 검사한다. 탈퇴로 공통 소속이 사라져도 기존 내역은 두 당사자만 읽기 전용으로 조회한다. 모든 1:1 DM은 Ambient 수집·M5·P0/P1·기억·검색에서 제외한다. 자신에게 전송하면 INVALID_RECIPIENT, 공통 소속이 없으면 DM_NOT_ALLOWED다.
+
+[v1.6.0 구현 예정] FN-036 · 채팅에 끌어 놓은 파일은 §3 업로드 검증 후 `shared_files`에 자동 등록한다. SendWorkspaceMessage와 수신 DTO에 file_id?를 추가하고 파일만 있는 메시지도 허용한다. `workspace_messages.file_id`는 같은 워크스페이스의 `shared_files`를 복합 FK `(workspace_id, file_id)`로 참조한다. 자료실 삭제 후에도 메시지에 “삭제된 파일”을 표시한다.
 
 ### Voice 1.5와 SignalR 통지
 
@@ -316,28 +344,33 @@
 |---|---|---|
 |[v1.5.1 구현 예정]|SignalR /hubs/meeting|JWT, 쿼리 토큰 허용 경로에 명시적으로 추가|
 |[v1.5.1 구현 예정]|호출 StartMeeting(workspaceId, title)|멤버 → {meeting_id, state}, 시작자 저장|
-|[v1.5.1 구현 예정]|호출 JoinMeeting(meetingId)|진행 중 회의에 소속 멤버 참가, 고유 참가자 수 ≤ 워크스페이스 인원|
+|[v1.5.1 구현 예정]|호출 JoinMeeting(meetingId)|진행 중 회의에 소속 멤버 참가, 게스트 제외 고유 참가자 수 ≤ 워크스페이스 인원|
 |[v1.5.1 구현 예정]|호출 PauseMeeting(meetingId), ResumeMeeting(meetingId)|시작자이면서 현재 멤버만 녹음 중단·재개, Draft 유지|
 |[v1.5.1 구현 예정]|호출 EndMeeting(meetingId)|시작자 전용. 시작자 이탈·연결 장애 시 PM이 강제 종료하거나 종료 권한을 인계받는다. Closing 진입 한 번|
 |[v1.5.3 구현 예정]|수신 ParticipantChanged(meeting_id, participants[])|참여자 접속 상태 통지|
-|[v1.5.3 구현 예정]|수신 RoomAnswerChunk(request_id, message_id, index, text), RoomAnswerCompleted(message)|채팅 `@puzzle` 답변. 해당 워크스페이스 채팅 그룹 전체, 채팅 허브로 전달|
+|[v1.6.0 폐기 예정]|수신 RoomAnswerChunk(request_id, message_id, index, text), RoomAnswerCompleted(message)|채팅 `@puzzle` 답변. 해당 워크스페이스 채팅 그룹 전체, 채팅 허브로 전달|
 |[v1.5.3 구현 예정]|수신 PmChanged(workspace_id, user_id)|PM 위임 통지|
-|[v1.5.2 구현 예정]|수신 ContactRequestReceived(request_id)|친구 요청 수신자|
-|[v1.5.2 구현 예정]|수신 InvitationReceived(invitation_id)|팀 초대 수신자|
+|[v1.6.0 폐기 예정]|수신 ContactRequestReceived(request_id)|친구 요청 수신자|
+|[v1.6.0 폐기 예정]|수신 InvitationReceived(invitation_id)|팀 초대 수신자|
 |[v1.5.2 구현 예정]|수신 TodoChanged(todo_id)|담당자에게 완료·해제 등 변경 통지|
 |[v1.5.2 구현 예정]|수신 DashboardChanged(workspace_id)|팀 멤버에게 대시보드 갱신 통지|
-|[v1.5.2 구현 예정]|수신 TranslationUpdated(uttr_id, seq, translated_text)|회의 그룹에서 해당 자막 번역만 교체|
+|[v1.6.0 구현 예정]|수신 TranslationUpdated(meeting_id, uttr_id, seq, target_lang, translated_text, source_version)|§5 선호 언어 한 줄 갱신|
 |[v1.5.1 구현 예정]|수신 TranscriptUpserted(VoiceUtteranceEvent)|회의 그룹에 §5 병합 결과 전파, 같은 키 자막 교체|
 |[v1.5.1 구현 예정]|수신 MeetingStateChanged(meeting_id, state, last_uttr_seq?)|경계 고정 후에만 seq 제공|
-|[v1.5.1 구현 예정]|수신 AnalysisChanged(uttr_id, phase)|M5 통과 시 분석중(‘분석 중’) 배지만, fp_fix 시 해제|
+|[v1.6.0 구현 예정]|수신 AnalysisChanged(job_id, workspace_id, kind, phase, seq)|작업 상태 변경|
+|[v1.6.0 구현 예정]|수신 ApprovalCardConsentRequested(card_id, consent_round, version)|동의 대상자에게 요청|
+|[v1.6.0 구현 예정]|수신 ApprovalCardConsentUpdated(card_id, consent_round, version, status)|제안자·대상자에게 투표 결과 갱신|
+|[v1.6.0 구현 예정]|수신 NotificationCreated(notification)|§3 설정을 통과한 수신자 본인|
 |[v1.5.1 구현 예정]|수신 CandidateChanged(card)|PC2 검증과 서버 근거 확인 후 Draft 또는 채팅 pending 표시|
 |[v1.5.1 구현 예정]|수신 AnswerChunk(request_id, index, text), AnswerCompleted(result)|질문자 전용, 검증된 answer_stream을 1부터 순서대로 전송, 최종 QA 객체로 동기화|
-|[v1.5.1 구현 예정]|수신 AnswerShared(result)|공유 선택 후 허용된 회의 참가자만 수신|
+|[v1.5.1 구현 예정]|수신 AnswerShared(result)|공유 선택 후 허용된 회의 멤버만 수신|
 |[v1.5.1 구현 예정]|수신 ExecutionChanged(event_id, status, version)|MainServer 실행 결과를 권한 있는 UI에 회신|
 
 회의 전용 이벤트는 회의 허브, 그 밖의 통지는 채팅 허브에서 전달한다. 음성은 JWT로 권한을 확인한 뒤 PC1과 WebRTC로 연결한다(WBS 5.4, 12/23 확정). 연결 절차의 세부 계약은 아직 없다.
 
-`Draft → Closing → Reconciling → Pending Approval → Approved → Executed`. Draft에서는 승인 버튼을 숨기고 시간 일정은 점, 종일·기간은 띠로 표시한다. Closing은 회의 상태다. §5 경계 보정이 끝나면 Pending Approval에서 음성 일정은 캘린더로만, 나머지는 pending 카드로 보낸다. 명시적 승인 후 저장·필요한 동기화가 모두 성공해야 Executed다.
+확장 오버레이 AI 창은 `AnalysisChanged(job_id, workspace_id, kind, phase, seq)`에서 작업별 최신 seq만 반영한다. kind는 minutes, approval_card, qa이며 started에서 “작업중이에요”와 퍼즐 조립 애니메이션을 표시한다. completed·failed는 해당 작업을 제거하고 남은 작업이 없거나 연결이 끊기면 표시를 지운다. 재접속·TTL 만료 시 `GET /api/workspaces/{workspaceId}/ai/active-jobs`로 권한 있는 진행 작업만 복구한다. QA는 질문자에게만 보인다.
+
+`Draft → Closing → Reconciling → Pending Approval → Awaiting Consent → Approved → Executed`. Draft에서는 승인 버튼을 숨기고 시간 일정은 점, 종일·기간은 띠로 표시한다. Closing은 회의 상태다. §5 경계 보정이 끝나면 Pending Approval에서 음성 일정은 캘린더로만, 나머지는 pending 카드로 보낸다. §3 승인·동의 후 저장·필요한 동기화가 모두 성공해야 Executed다.
 
 ## 5. 내부 서비스 API (Server-to-Server)
 
@@ -347,8 +380,8 @@
 |---|---|---|
 |[v1.5.2 구현 예정]|RtcServer → PC1 POST /internal/voice/audio-chunks|{workspace_id, meeting_id, uttr_id, seq}와 오디오 청크 → 202|
 |[v1.5.2 구현 예정]|Ambient → MainServer POST /internal/identity-slots|{workspace_id, source_ids[]} → 200 {identity_slots[]} 후보 ID·버전·작업 키 발급|
-|[v1.5.2 구현 예정]|Ambient → MainServer POST /internal/questions/{requestId}/result|P0 QA 진행 청크 또는 동결 최종 결과 → 204, §4 질문자 또는 채팅방에 전달|
-|[v1.5.3 구현 예정]|RtcServer → MainServer POST /internal/room-questions|{workspace_id, message_id, question} → 202 {request_id}. audience=workspace로 처리|
+|[v1.5.2 구현 예정]|Ambient → MainServer POST /internal/questions/{requestId}/result|P0 QA 진행 청크 또는 동결 최종 결과 → 204, §4 질문자에 전달|
+|[v1.6.0 폐기 예정]|RtcServer → MainServer POST /internal/room-questions|{workspace_id, message_id, question} → 202 {request_id}. audience=workspace로 처리|
 |[v1.5.1 구현 예정]|PC1 → RtcServer POST /internal/voice/utterances|VoiceUtteranceEvent → 커밋 후 200 {uttr_id, seq}, 선도착 보류 202는 저장 ACK에서 제외|
 |[v1.5.1 구현 예정]|RtcServer → PC1 POST /internal/stt/flush|{workspace_id, meeting_id} → 200 {segments:[{uttr_id, seq}]} 최종 목록|
 |[구현 완료]|RtcServer → Ambient POST /internal/events/chat|ChatMessageEvent → 202 기억·행동 분기 (채팅 P1 대기 배치 최대 10건 병합)|
@@ -379,6 +412,8 @@
   "meeting_id": "<meeting-id>",
   "uttr_id": "<utterance-id>",
   "seq": 18,
+  "source_version": 1,
+  "target_lang": "ko",
   "speaker_id": "<member-id>",
   "raw_text": "I will review the draft.",
   "translated_text": "제가 초안을 검토할게요.",
@@ -390,9 +425,11 @@
 
 RtcServer가 채팅 ID·음성 구간 ID를 uttr_id로 고정하고 채널·회의별 seq를 단조 증가 발급한다. PC1은 그대로 반환한다. 채팅은 meeting_id 생략, 음성은 필수, translated_text는 공통 선택, lang은 BCP 47이다.
 
+[v1.6.0 구현 예정] 음성 원문에는 source_version, 번역에는 target_lang을 함께 둔다. `TranslationUpdated(meeting_id, uttr_id, seq, target_lang, translated_text, source_version)`는 같은 회의·발화·순번·원문 버전과 현재 선호 언어에만 적용한다. 회원은 users.language, 게스트는 subtitle_lang 기준으로 한 줄만 표시한다. uttr.lang이 같으면 원문, 다르면 번역만 표시한다. 대기 중·실패 시 원문을 쓰고 패치 도착 시 같은 줄을 교체한다. 언어 변경은 즉시 반영하고 이전 언어·구버전 패치는 무시한다.
+
 1. is_final=false는 임시 자막만 갱신한다. 확정본 회귀 금지. (workspace_id, uttr_id)로 UPSERT하고 seq·화자·확정 원문 충돌은 409다. 번역 선도착은 보류하고 후착은 번역만 바꾼다. 커밋 후 방송하며 동일 재전송은 재방송·재추론하지 않는다.
 2. Closing Barrier에서 신규 입력을 닫고 STT Flush 2~3초를 요청한다. 최종 목록과 DB 저장 ACK를 대조해 누락분을 재전송한다. ACK 누락 시 지연을 알리고 대기한다. 시간만으로 통과하지 않는다.
-3. 번역을 기다리지 않고 ACK 완료 범위의 last_uttr_seq를 한 번 확정한다. Reconciling은 경계까지 Drop·초안 없는 원문도 순서대로 읽어 누락·중복·번복을 보정한다. 후착 번역은 승인 전 해당 범위만 다시 처리한다. 입력 버전 일치 시 수동 수정 보존 및 version+1, 확정·반려 후 또는 구버전 결과는 폐기한다.
+3. 번역을 기다리지 않고 ACK 완료 범위의 last_uttr_seq를 한 번 확정한다. Reconciling은 경계까지 Drop·초안 없는 원문도 순서대로 읽어 누락·중복·번복을 보정한다. 후착 번역은 1차 승인 전 해당 범위만 다시 처리한다. 입력 버전 일치 시 수동 수정 보존 및 version+1, 확정·반려 후 또는 구버전 결과는 폐기한다.
 
 ### 3-Path와 메모리
 
@@ -407,7 +444,7 @@ RtcServer가 채팅 ID·음성 구간 ID를 uttr_id로 고정하고 채널·회�
 1/8 WBS 3.7 A+D Go/No-Go는 동일 녹음·라벨·장비에서 A와 비교한다. ① Recall ≥95% 및 A 이상 ② Precision 하락 ≤2%p ③ Prefix KV Cache ON 기준 GPU 활성시간 ≥20% 감소 ④ 발화 종료부터 검증된 표시까지 P95 ≤15초 ⑤ 지속적 큐 적체 0건을 모두 충족해야 전환한다. 미측정·미달은 A 유지다.
 
 - L1은 최근 확정 25발화를 seq 오름차순으로 구성한다. L2는 이전 구간의 온디맨드 요약과 meeting_id, start_seq..end_seq를 저장하며 인용·충돌 시 양 끝 포함 원문을 재조회한다.
-- L3는 pgvector와 키워드 양쪽에 §1 필터와 활성 멤버십 EXISTS를 선적용하고 역순위 합으로 병합해 출처 ID로 중복 제거한다. L1·L2·일정 비교·인용에도 동일하게 적용하며 개인 일정·비공개 포트폴리오는 제외한다.
+- L3는 pgvector와 키워드 양쪽에 §1 필터와 활성 멤버십 EXISTS를 선적용하고 역순위 합으로 병합해 출처 ID로 중복 제거한다. L1·L2·일정 비교·인용에도 동일하게 적용하며 개인 일정은 제외한다.
 - 서버 생성 `X-Prefix-Cache-Key`는 `ws:<workspace-id>:viewer:<member-id>:acl:<acl-version>:model:<model-version>:prefix:<digest>`다. 완전 일치만 재사용하고 탈퇴·권한 변경 시 무효화한다. 격리 불가 시 끈다.
 
 ### PC2 요청과 결과
@@ -439,7 +476,7 @@ ApprovalCard 배열 원소 예시. 근거가 없으면 빈 배열이다.
 }
 ```
 
-MainServer가 identity_slots에 발급한 ID·버전·작업 키를 그대로 반환한다. source_type은 chat 또는 voice, status는 draft/reconciling/pending/approved/rejected/executed 중 서버만 전이한다. source_ids와 evidence_quotes는 비어 있지 않은 같은 길이 배열로 위치별 원문 포함을 검사한다. 활성 일정과 대기 후보 Top-15를 제목·시각·참여자로 비교하고 중복은 병합한다. proposal은 종류별 제안값이며 모르는 값은 생략한다(동결본 §2.2). update_event에만 target_event_id가 필수다. 대상 불명 시 candidate_event_ids[]를 채우고 검토를 요청한다.
+MainServer가 identity_slots에 발급한 ID·버전·작업 키를 그대로 반환한다. source_type은 chat 또는 voice, status는 draft/reconciling/pending/awaiting_consent/approved/rejected/executed 중 서버만 전이한다. source_ids와 evidence_quotes는 비어 있지 않은 같은 길이 배열로 위치별 원문 포함을 검사한다. 활성 일정과 대기 후보 Top-15를 제목·시각·참여자로 비교하고 중복은 병합한다. proposal은 종류별 제안값이며 모르는 값은 생략한다(동결본 §2.2). update_event에만 target_event_id가 필수다. 대상 불명 시 candidate_event_ids[]를 채우고 검토를 요청한다.
 
 QA 결과 예시
 
@@ -461,11 +498,11 @@ QA 결과 예시
 }
 ```
 
-채팅은 meeting_title에 채널명을 사용한다. [확정됨] > [미승인] > [논의 중] 순, 동률은 관련도·최신순이다. 대체 결정은 이력 처리하며 미승인은 기본 30일 후 검색·승인에서 만료한다. 상대 날짜는 발화 시각과 워크스페이스 시간대로 환산해 재확인한다. 근거 부족·충돌 미해소 시 insufficient_evidence=true, citations=[], 확인 불가 안내만 반환한다.
+채팅은 meeting_title에 채널명을 사용한다. [확정됨] > [미승인] > [논의 중] 순, 동률은 관련도·최신순이다. 대체 결정은 이력 처리하며 미승인은 최초 created_at부터 30일 후 검색·승인에서 만료한다. 상대 날짜는 발화 시각과 워크스페이스 시간대로 환산해 재확인한다. 근거 부족·충돌 미해소 시 insufficient_evidence=true, citations=[], 확인 불가 안내만 반환한다.
 
 ## 6. Docker MCP Server 스키마 (`MainServer → Docker MCP Server`)
 
-Puzzle 승인 UI → MainServer 권한·버전·잠금 검사 → Approved → Docker MCP Server → 공급자 순이다. MainServer만 MCP Client다. 금고의 실행 계정별 oauth_scope_ref를 전달하고 Docker MCP Server가 요청 단위로 최소 OAuth scope를 주입한다. 토큰은 UI·LLM·로그에 노출하지 않는다.
+Puzzle 승인 UI → MainServer 권한·버전·잠금 검사 → §3 최종 승인·outbox 커밋 → Docker MCP Server → 공급자 순이다. MainServer만 MCP Client다. 금고의 실행 계정별 oauth_scope_ref를 전달하고 Docker MCP Server가 요청 단위로 최소 OAuth scope를 주입한다. 토큰은 UI·LLM·로그에 노출하지 않는다.
 
 표의 도구명은 어댑터 이름이다. 네트워크의 tool_name은 동결본 §3 논리명만 허용한다. 별도 폼의 검증된 arguments만 사용한다. 미허용 어댑터는 스키마만 정의하며 실행 요청은 거부한다.
 
@@ -529,19 +566,20 @@ Puzzle 승인 UI → MainServer 권한·버전·잠금 검사 → Approved → D
 
 ## 7. 에러 코드 · 재시도 · 멱등성 · 보안 체크리스트
 
-### 권한 매트릭스 (v1.5.3)
+### 권한 매트릭스 (v1.6.0)
 
 |작업|허용 조건|
 |---|---|
 |PM 위임, 워크스페이스 완료·재개|PM 전용, PM은 항상 1명|
 |팀원 초대, 링크 취소, 가입 승인, AI·공용 캘린더 설정|PM 전용|
-|승인 카드 처리, 회의 일정 확정|활성 멤버 누구나|
+|카드 수정·승인·반려 / 동의 / 음성 일정 확정|pending 제안자 / 현재 회차 대상자 / 활성 멤버|
 |회의록 최종 승인, Todo 완료 승인|PM 전용|
 |Todo 완료 요청, 완료 해제|담당자 본인|
 |팀 목표 변경·역할 분배|PM 전용, 그 외 403|
-|개인 일정·포트폴리오|본인 전용|
+|개인 일정|본인 전용|
 |자료실 파일 삭제|워크스페이스 전원 가능, 클라이언트 재확인(12/23 회의 결정)|
-|DM|양방향 차단 여부 최우선 검사 후 공통 팀원 또는 상호 연락처만 허용|
+|DM|신규 대화·전송은 공통 활성 멤버, 과거 조회는 두 당사자만|
+|게스트|해당 회의 음성·실시간 자막만 허용|
 |회원 탈퇴|본인, 단독 PM이면 409 SOLE_PM|
 
 ### 오류 처리
@@ -573,6 +611,9 @@ Puzzle 승인 UI → MainServer 권한·버전·잠금 검사 → Approved → D
 - [ ] 채팅 전달 ≤1초, 자막 원문 ≤2초·번역 ≤3초, 30초 내 재접속 및 누락 메시지 복구.
 - [ ] 토큰 저장 시 AES-256-GCM, 전송 시 HTTPS/WSS, 탈퇴 후 §3 NFR-11 삭제·익명화 확인.
 - [ ] ko/en 지원률 100%, 동일 자료·버전·언어 재조회 시 번역 캐시 적중 확인.
+- [ ] 게스트 동시 교환·예약 전 교환·회수·종료 후 음성 차단, 탈퇴 후 DM 읽기와 AI 격리, 언어 전환 중 구버전 패치 폐기를 확인한다.
+- [ ] 알림 OFF에서도 전원 동의, 단일 거절, 처음부터 대상이 없는 경우와 이탈로 비는 경우, 마지막 표와 outbox 원자성, 재접속 시 완료 카드 제외·작업 TTL 복구를 검증한다.
+- [ ] 100 MiB 경계·위장 실행 파일·타 팀 파일 참조·삭제 표시·SVG/HTML 다운로드 전용을 검증한다.
 
 |담당|구현 전|구현 후|
 |---|---|---|
