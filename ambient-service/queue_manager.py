@@ -12,6 +12,7 @@ class PriorityQueueManager:
 
     def enqueue(self, priority, payload, dedup_key=None, *, coalesce_key=None,
                 merge_fn=None, has_uttr_fn=None, max_batch=10):
+        """Return (accepted, newly inserted job or None)."""
         with self._lock:
             queue = self.queues[priority]
             if coalesce_key is not None:
@@ -22,17 +23,17 @@ class PriorityQueueManager:
                     if latest is None:
                         latest = job["payload"]
                     if has_uttr_fn and has_uttr_fn(job["payload"], payload):
-                        return True
+                        return True, None
                 if latest is not None and merge_fn and len(latest["events"]) < max_batch:
                     merge_fn(latest, payload)
-                    return True
+                    return True, None
             if dedup_key is not None and any(j["dedup_key"] == dedup_key for j in queue):
-                return True
+                return True, None
             if sum(map(len, self.queues.values())) >= (64 if priority == "P0" else 56):
-                return False
+                return False, None
             queue.append(dict(priority=priority, payload=payload, dedup_key=dedup_key,
                               coalesce_key=coalesce_key, queued_at=self.clock()))
-            return True
+            return True, queue[-1]
 
     def dequeue(self):
         with self._lock:

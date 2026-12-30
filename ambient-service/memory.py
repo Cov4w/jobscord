@@ -50,6 +50,7 @@ class InMemoryStore(MemoryStore):
     def __init__(self, embed_fn=None):
         self.rows = {}
         self.summaries = {}
+        self.pending_translations = {}
         self.embed_fn = embed_fn
 
     def save_utterance(self, event):
@@ -60,6 +61,42 @@ class InMemoryStore(MemoryStore):
         old = rows.get(uid, {})
         if old and any(old.get(k) != event.get(k) for k in ("meeting_id", "seq", "speaker_id")):
             raise Conflict
+        if "source_version" in event:
+            version = event["source_version"]
+            previous = old.get("source_version", 0)
+            if version < previous:
+                return False
+            key = event["workspace_id"], uid
+            if old.get("is_final") and version == previous:
+                if event["is_final"] and event["raw_text"] != old["raw_text"]:
+                    raise Conflict
+                row = old.copy()
+            elif old.get("is_final") and not event["is_final"]:
+                # Keep the confirmed text visible until the revised original arrives.
+                if "translated_text" in event:
+                    patches = self.pending_translations.setdefault(key, {})
+                    patches.setdefault(version, {})[event["target_lang"]] = event["translated_text"]
+                return False
+            else:
+                row = old | event if version == previous else event.copy()
+                if key in self.pending_translations:
+                    patches = self.pending_translations[key]
+                    if version in patches:
+                        translations = patches[version]
+                        lang = next(reversed(translations))
+                        row.update(translations=translations, target_lang=lang, translated_text=translations[lang])
+                    for v in list(patches):
+                        if v <= version:
+                            del patches[v]
+                    if not patches:
+                        del self.pending_translations[key]
+            row.setdefault("translations", {})
+            if "translated_text" in event:
+                lang, text = event["target_lang"], event["translated_text"]
+                row.update(target_lang=lang, translated_text=text,
+                           translations=row["translations"] | {lang: text})
+            rows[uid] = row
+            return event["is_final"] and not old.get("is_final", False)
         if old.get("is_final"):
             if event["is_final"]:
                 if old["raw_text"] != event["raw_text"]:
@@ -72,7 +109,8 @@ class InMemoryStore(MemoryStore):
 
     def _final(self, ws, meeting=None):
         return [r.copy() for r in self.rows.get(ws, {}).values()
-                if r["is_final"] and (meeting is None or r.get("meeting_id") == meeting)]
+                if r.get("source_type") != "dm" and r["is_final"]
+                and (meeting is None or r.get("meeting_id") == meeting)]
 
     def get_l1(self, workspace_id, meeting_id=None, limit=25, chat_only=False):
         rows = self._final(workspace_id, meeting_id)
