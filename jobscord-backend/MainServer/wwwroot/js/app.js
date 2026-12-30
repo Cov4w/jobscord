@@ -29,6 +29,9 @@ const state = {
   dmId: null,
   wsm: false,
   drw: "",                // "" | ct(팀원과 1:1 메시지) | ai
+  aiTab: "wait",          // AI 창의 탭: wait(승인 대기) | ask(AI 물어보기)
+  aiWork: "",             // AI가 작업 중인 워크스페이스 id. 서버가 신호를 보내면 setAiWork로 켜고 끈다(FN-019)
+  meet: "book",           // 회의 화면: book(예약) | live(회의 중) | after(회의가 끝난 뒤)
   lib: "docs",
   joinReq: null,          // { id, kind: "join" | "link" }
   newLink: "",
@@ -79,6 +82,9 @@ const move = (el, frames, opt) => el && !still() ? el.animate(frames, { easing: 
 // AI 창이 비었을 때 보이는 그림: 맞출 자리 위에 떠 있는 퍼즐 조각
 const idleArt = () => `<div class="idle" aria-hidden="true"><svg viewBox="0 0 140 140"><path class="slot-p" d="${LOGO}"/></svg><svg class="move-p" viewBox="0 0 140 140"><path d="${LOGO}" fill="#1F5C4A"/></svg></div>`;
 const loadingHtml = () => `<div class="row mut" role="status"><span class="spin"></span>${esc(t("common.loading"))}</div>`;
+// 서버가 아직 없는 화면. 모양만 보여 주고 입력과 버튼은 막아 둔다. 서버가 나오면 off()만 벗기면 된다.
+const soonNote = (text) => `<div class="note"><span class="pill co">${esc(t("common.soon"))}</span><span class="t">${esc(text)}</span></div>`;
+const off = (html) => `<fieldset class="off" disabled>${html}</fieldset>`;
 const field = (id, label, html) => `<label class="fld">${esc(label)}${html}<span class="err" id="${id}-e"></span></label>`;
 
 let toastTimer = 0;
@@ -283,7 +289,7 @@ async function loadWsInfo(wsId) {
   if (state.wsId !== wsId || state.screen !== "app") return;
   loadCards(wsId);
   renderTop();
-  if (state.view === "manage" || state.view === "settings") renderView();
+  if (["manage", "settings", "meetings"].includes(state.view)) renderView();
   if (state.view === "chat") renderMsgs("ws:" + wsId);
 }
 
@@ -432,6 +438,17 @@ function renderMsgs(key, toEnd = false, newId = null) { // newId: 방금 온 메
   box.scrollTop = toEnd || nearEnd ? box.scrollHeight : top;
 }
 
+// 진행 중인 워크스페이스를 함께 쓰지 않는 상대에게는 새로 보낼 수 없다(FN-008). 서버도 DM_NOT_ALLOWED로 막는다.
+// 팀원 목록을 하나라도 못 읽었으면 단정하지 않고 서버의 판단에 맡긴다.
+const hasLeft = (id) => state.workspaces.every((w) => state.members.get(w.id) && !state.members.get(w.id).some((m) => m.id === id));
+
+async function loadMates() {
+  await Promise.all(state.workspaces.map(async (w) => {
+    try { state.members.set(w.id, await api(`/api/workspaces/${w.id}/members`)); } catch { /* 다음에 열 때 다시 읽는다 */ }
+  }));
+  if (state.drw === "ct") renderDrawer();
+}
+
 async function sendMessage(inputId, method, target) {
   const input = $("#" + inputId), text = input.value.trim();
   if (!text || !target) return;
@@ -443,7 +460,9 @@ async function sendMessage(inputId, method, target) {
     console.error(err);
     const now = $("#" + inputId);
     if (now && !now.value) now.value = text;
-    toast(t("chat.sendFail"));
+    if (!String(err?.message).includes("DM_NOT_ALLOWED")) return toast(t("chat.sendFail"));
+    toast(t("ct.left"));
+    loadMates();
   }
 }
 
@@ -453,6 +472,7 @@ function openDm(id) {
   if (id) state.unread.delete("dm:" + id);
   renderTop();
   renderDrawer();
+  loadMates();
   if (id) {
     loadThread("dm:" + id);
     $("#dm-input")?.focus();
@@ -495,16 +515,17 @@ function topHtml() {
 // 친구 추가·연락처 초대·차단은 v1.6.0에서 제외됐다(FN-005~007). 같은 워크스페이스 팀원만 보여 준다.
 
 function teamHtml() {
-  const dm = state.users.get(state.dmId), people = others();
+  const dm = state.users.get(state.dmId), people = others(), left = people.filter((u) => hasLeft(u.id));
+  const row = (u) => `<button class="wsrow" data-a="dm" data-v="${u.id}" aria-label="${esc(t(left.includes(u) ? "ct.readWith" : "ct.messageTo", { name: nameOf(u) }))}">${av(u)}<span class="t2"><b>${esc(nameOf(u))}</b></span>${badge(state.unread.get("dm:" + u.id))}${ic("chevR", "s")}</button>`;
   let body;
   if (dm) {
     body = `<div class="dmhd"><button class="btn tx" data-a="dm" data-v="">${ic("l", "s")}${esc(t("ct.back"))}</button><b>${esc(nameOf(dm))}</b></div>
       <div id="dm-conn">${connNote()}</div>
       <div class="msgs" id="dm-msgs" data-key="dm:${dm.id}" tabindex="0" aria-label="${esc(t("ct.dmWith", { name: nameOf(dm) }))}">${loadingHtml()}</div>
-      <form class="cbar drf" data-f="dm"><label class="sr" for="dm-input">${esc(t("chat.message"))}</label><input class="inp" id="dm-input" maxlength="2000" placeholder="${esc(t("chat.placeholder"))}" autocomplete="off"><button class="send" aria-label="${esc(t("chat.send"))}">${ic("send")}</button></form>`;
+      ${hasLeft(dm.id) ? `<div class="note w drf">${ic("lock", "s")}<span class="t">${esc(t("ct.left"))}</span></div>` : `<form class="cbar drf" data-f="dm"><label class="sr" for="dm-input">${esc(t("chat.message"))}</label><input class="inp" id="dm-input" maxlength="2000" placeholder="${esc(t("chat.placeholder"))}" autocomplete="off"><button class="send" aria-label="${esc(t("chat.send"))}">${ic("send")}</button></form>`}`;
   } else {
     body = `<div class="drb">${people.length
-      ? `<p class="sub">${esc(t("ct.hint"))}</p>${people.map((u) => `<button class="wsrow" data-a="dm" data-v="${u.id}" aria-label="${esc(t("ct.messageTo", { name: nameOf(u) }))}">${av(u)}<span class="t2"><b>${esc(nameOf(u))}</b></span>${badge(state.unread.get("dm:" + u.id))}${ic("chevR", "s")}</button>`).join("")}`
+      ? `<p class="sub">${esc(t("ct.hint"))}</p>${people.filter((u) => !left.includes(u)).map(row).join("")}${left.length ? `<h3 class="grp">${esc(t("ct.past"))}</h3><p class="sub m0">${esc(t("ct.pastHint"))}</p>${left.map(row).join("")}` : ""}`
       : empty(t("ct.empty"), t("ct.emptyHint"))}</div>`;
   }
   return `<header class="drh"><h2 id="dh" tabindex="-1">${esc(t("top.team"))}</h2><button class="ib s" data-a="drw" data-v="" aria-label="${esc(t("ct.close"))}">${ic("x")}</button></header>${body}`;
@@ -602,15 +623,40 @@ document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "visible" && state.screen === "app" && state.wsId) refreshCards(state.wsId);
 });
 
-// AI 창은 탭 두 개다(UI 설계서 S-07, S-08). 질문을 받는 서버 API가 생길 때까지 AI 물어보기는 막아 두고 안내만 한다(FN-022).
+// AI가 회의록이나 승인 카드를 만드는 동안 보여 준다(FN-019). 로그인 화면의 퍼즐이 맞춰지는 움직임을 작게 되풀이한다.
+const workArt = () => `<span class="wk-b" aria-hidden="true">${LAND_PIECES.map((p, i) => `<svg viewBox="0 0 140 140" style="left:${((p[1] * 100 - 20) / 3).toFixed(2)}%;top:${((p[0] * 100 - 20) / 2).toFixed(2)}%;--x:${p[7]};--y:${p[8]};--r:${p[9]};--i:${i}"><path d="${piece(p[2])}" fill="${p[5]}" stroke="#fff" stroke-width="4"/></svg>`).join("")}</span>`;
+const workHtml = () => `<div class="wk" role="status">${workArt()}<span class="t2"><b>${esc(t("ai.working"))}</b><span>${esc(t("ai.workingHint"))}</span></span></div>`;
+const aiWorking = () => !!state.aiWork && state.aiWork === state.wsId;
+
+function setAiWork(wsId, on) {
+  if (on) state.aiWork = wsId; else if (state.aiWork === wsId) state.aiWork = "";
+  renderFab();
+  const box = $("#ai-work"), now = aiWorking();
+  if (!box || now === !!box.dataset.on) return;
+  // 아래 카드가 갑자기 튀지 않게 자리를 부드럽게 열고 닫는다.
+  const from = box.offsetHeight;
+  box.getAnimations().forEach((a) => a.cancel());
+  if (now) { box.dataset.on = "1"; box.innerHTML = workHtml(); } else delete box.dataset.on;
+  const clear = () => { if (!box.dataset.on) box.innerHTML = ""; };
+  const a = move(box, [{ height: from + "px", opacity: now ? 0 : 1, overflow: "hidden" }, { height: (now ? box.offsetHeight : 0) + "px", opacity: now ? 1 : 0, overflow: "hidden" }], { duration: now ? 420 : 280 });
+  if (a) a.onfinish = clear; else clear();
+  if (!$("#cards")) aiDrawn = aiHtml();
+}
+
+// AI 창은 탭 두 개다(UI 설계서 S-07, S-08). 질문을 받는 서버가 생길 때까지 AI 물어보기는 입력을 막아 둔다(FN-022).
 function aiHtml() {
-  const e = state.cards.get(state.wsId);
+  const e = state.cards.get(state.wsId), ask = state.aiTab === "ask";
   const body = e ? '<div id="cards"></div>'
     : currentWs() && !currentWs().done && e === undefined ? loadingHtml()
       : idleArt() + empty(t("ai.soon"), t("ai.soonHint"));
+  const tab = (k, text) => `<button role="tab" id="ai-${k}" data-a="aitab" data-v="${k}" aria-selected="${state.aiTab === k}" tabindex="${state.aiTab === k ? 0 : -1}" aria-controls="ai-${k}-p">${text}</button>`;
   return `<header class="drh"><span>${logo(20)}</span><h2 id="dh" tabindex="-1">Puzzle AI</h2><button class="ib s" data-a="drw" data-v="" aria-label="${esc(t("ai.close"))}">${ic("x")}</button></header>
-  <div class="tabs" role="tablist" aria-label="Puzzle AI"><button role="tab" aria-selected="false" aria-disabled="true" data-a="aiask">${esc(t("ai.ask"))}<span class="pill">${esc(t("ai.askSoon"))}</span></button><button role="tab" id="ai-wait" aria-selected="true" aria-controls="ai-body">${esc(t("ai.waiting"))}${e ? ` <span id="card-n">${e.count}</span>` : ""}</button></div>
-  <div class="drb" id="ai-body" role="tabpanel" aria-labelledby="ai-wait">${body}</div>`;
+  <div class="tabs" role="tablist" aria-label="Puzzle AI">${tab("wait", esc(t("ai.waiting")) + (e ? ` <span id="card-n">${e.count}</span>` : ""))}${tab("ask", esc(t("ai.ask")))}</div>
+  <div class="drb" id="ai-wait-p" role="tabpanel" aria-labelledby="ai-wait" ${ask ? "hidden" : ""}><div id="ai-work"${aiWorking() ? ' data-on="1"' : ""}>${aiWorking() ? workHtml() : ""}</div>${body}</div>
+  <div class="askp" id="ai-ask-p" role="tabpanel" aria-labelledby="ai-ask" ${ask ? "" : "hidden"}><div class="drb">${soonNote(t("ai.askHint"))}
+    <h3 class="grp">${esc(t("ai.askLabels"))}</h3><dl class="kv">${[["ok", "fixed"], ["wt", "wait"], ["", "talk"]].map(([c, k]) => `<dt><span class="pill ${c}">${esc(t("ai.st." + k))}</span></dt><dd>${esc(t("ai.st." + k + "D"))}</dd>`).join("")}</dl>
+    <h3 class="grp">${esc(t("ai.askRules"))}</h3><ul class="plain">${["Me", "Src", "No"].map((k) => `<li>${esc(t("ai.ask" + k))}</li>`).join("")}</ul></div>
+    <div class="drf">${off(`<div class="cbar"><label class="sr" for="ask-input">${esc(t("ai.askInput"))}</label><input class="inp" id="ask-input" placeholder="${esc(t("ai.askInput"))}"><button type="button" class="send" aria-label="${esc(t("ai.askSend"))}">${ic("send")}</button></div>`)}</div></div>`;
 }
 
 function mountCards() {
@@ -637,12 +683,14 @@ function showCount(n) {
 let fabSeen = {}; // 마지막으로 보여 준 대기 수. 늘었을 때만 버튼을 흔든다.
 
 function renderFab() {
-  const fab = $("#fab"), on = state.drw === "ai", n = state.cards.get(state.wsId)?.count || 0;
+  const fab = $("#fab"), on = state.drw === "ai", n = state.cards.get(state.wsId)?.count || 0, work = aiWorking();
   if (!fab) return;
+  fab.classList.toggle("work", work);
+  $("#drw").classList.toggle("work", work);
   fab.setAttribute("aria-expanded", String(on));
-  fab.setAttribute("aria-label", on ? t("ai.close") : n ? t("ai.openWaiting", { n }) : t("ai.open"));
+  fab.setAttribute("aria-label", on ? t("ai.close") : (n ? t("ai.openWaiting", { n }) : t("ai.open")) + (work ? ", " + t("ai.working") : ""));
   // 안의 조각을 새로 그리면 움직임이 끊기므로, 처음 한 번만 만들고 뒤에는 숫자만 바꾼다.
-  if (!fab.firstChild) fab.innerHTML = `<span class="fab-p">${logo(26)}</span><span class="fab-x">${ic("x")}</span><span class="fab-n"></span>`;
+  if (!fab.firstChild) fab.innerHTML = `<span class="fab-p">${logo(32)}</span><span class="fab-w">${workArt()}</span><span class="fab-x">${ic("x")}</span><span class="fab-n"></span>`;
   const more = fabSeen.ws === state.wsId && n > fabSeen.n, slot = $(".fab-n", fab), html = badge(n);
   fabSeen = { ws: state.wsId, n };
   if (slot.innerHTML !== html) slot.innerHTML = html;
@@ -879,9 +927,61 @@ function vChat() {
   return doneNote() + head(t("nav.chat"), "", repo + `<button class="btn ln" data-a="dm" data-v="">${esc(t("chat.dm"))}</button>`) + `<div class="cgrid"><section class="ccol" aria-label="${esc(t("nav.chat"))}">
     ${ws.done ? "" : `<div id="conn" style="flex:none">${connNote()}</div>`}
     <div class="msgs" id="msgs" data-key="ws:${ws.id}" tabindex="0" aria-label="${esc(t("chat.content"))}">${loadingHtml()}</div>
-    ${ws.done ? "" : `<div class="cmp"><form class="cbar" data-f="chat"><label class="sr" for="chat-input">${esc(t("chat.message"))}</label><input class="inp" id="chat-input" maxlength="2000" placeholder="${esc(t("chat.placeholder"))}" autocomplete="off"><button class="send" aria-label="${esc(t("chat.send"))}">${ic("send")}</button></form></div>`}
+    ${ws.done ? "" : `<div class="cmp"><form class="cbar" data-f="chat"><button type="button" class="ib clip" data-a="attach" aria-disabled="true" aria-label="${esc(t("chat.file"))}" title="${esc(t("chat.fileSoon"))}">${ic("clip")}</button><label class="sr" for="chat-input">${esc(t("chat.message"))}</label><input class="inp" id="chat-input" maxlength="2000" placeholder="${esc(t("chat.placeholder"))}" autocomplete="off"><button class="send" aria-label="${esc(t("chat.send"))}">${ic("send")}</button></form></div><div class="dropz" aria-hidden="true">${ic("clip")}<b>${esc(t("chat.fileSoon"))}</b><span>${esc(t("chat.fileRule"))}</span></div>`}
   </section></div>`;
 }
+
+// ───────── 회의 (FN-012~017, UI 설계서 S-09)와 외부 게스트 (FN-046, S-10) ─────────
+// 회의 서버가 아직 없다. 화면 모양만 두고 입력과 버튼은 막아 둔다. 가짜 회의나 자막은 넣지 않는다.
+
+const MEET = ["book", "live", "after"];
+const blank = (k) => `<p class="blank">${esc(t(k))}</p>`;
+const panel = (k, body) => `<section class="panel"><h2>${esc(t(k))}</h2>${body}</section>`;
+
+// 이번 달 달력. 일정이 생기면 날짜 아래에 점(시간 일정)과 띠(종일)를 그린다.
+function monthHtml() {
+  const now = new Date(), y = now.getFullYear(), m = now.getMonth(), fmt = (o, d) => new Intl.DateTimeFormat(PuzzleI18n.lang, o).format(d);
+  const cells = [...Array(new Date(y, m, 1).getDay()).fill(""), ...Array.from({ length: new Date(y, m + 1, 0).getDate() }, (_, i) => i + 1)];
+  while (cells.length % 7) cells.push("");
+  const weeks = Array.from({ length: cells.length / 7 }, (_, i) => cells.slice(i * 7, i * 7 + 7));
+  return `<table class="mon num"><caption>${esc(fmt({ year: "numeric", month: "long" }, now))}</caption><thead><tr>${weeks[1].map((d) => `<th scope="col">${esc(fmt({ weekday: "short" }, new Date(y, m, d)))}</th>`).join("")}</tr></thead>
+    <tbody>${weeks.map((w) => `<tr>${w.map((d) => `<td ${d === now.getDate() ? 'aria-current="date"' : ""}>${d && `<span>${d}</span>`}</td>`).join("")}</tr>`).join("")}</tbody></table>
+    <p class="lgd"><span><i class="pt"></i>${esc(t("meet.dot"))}</span><span><i class="bd"></i>${esc(t("meet.band"))}</span></p>`;
+}
+
+function meetBook() {
+  const people = (state.members.get(state.wsId) || []).filter((m) => m.id !== state.me.id);
+  const form = `<div class="fg two">
+    <div class="w">${field("mt", t("meet.title"), '<input class="inp" id="mt" maxlength="200">')}</div>
+    <div class="w">${field("md", t("meet.date"), '<input class="inp" id="md" type="date">')}</div>
+    ${field("ms", t("meet.start"), '<input class="inp" id="ms" type="time">')}${field("me", t("meet.end"), '<input class="inp" id="me" type="time">')}</div>
+    <fieldset class="pick"><legend>${esc(t("meet.people"))}</legend><div class="cks">${people.map((m) => `<label class="ck"><input type="checkbox" value="${m.id}">${esc(nameOf(m))}</label>`).join("") || blank("meet.noPeople")}</div></fieldset>
+    <div class="acts"><button type="button" class="btn">${esc(t("meet.book"))}</button></div>`;
+  const guest = `<p class="sub">${esc(t("guest.linkHint"))}</p>${off(`${field("gx", t("guest.until"), '<input class="inp" id="gx" type="datetime-local">')}<div class="acts"><button type="button" class="btn ln">${esc(t("guest.make"))}</button><button type="button" class="btn gh">${esc(t("guest.cancel"))}</button></div>`)}`;
+  return `<div class="setg">${panel("meet.bookTitle", `<p class="sub">${esc(t("meet.bookHint"))}</p>${off(form)}`)}
+    <div class="stack">${panel("meet.list", blank("meet.listEmpty"))}${panel("guest.link", guest)}</div></div>`;
+}
+
+const meetLive = () => `<section class="panel mbar"><span class="t2"><b>${esc(t("meet.none"))}</b><span>${esc(t("meet.notice"))}</span></span>
+    ${off(`<div class="row"><button type="button" class="btn">${ic("mic", "s")}${esc(t("meet.begin"))}</button>${["mute", "leave", "finish"].map((k) => `<button type="button" class="btn ln">${esc(t("meet." + k))}</button>`).join("")}</div>`)}</section>
+  <div class="mgrid"><div class="stack">${panel("meet.who", blank("meet.whoEmpty"))}${panel("meet.caption", blank("meet.captionEmpty"))}</div>
+    <div class="stack">${panel("meet.cal", `<p class="sub">${esc(t("meet.calHint"))}</p>${monthHtml()}`)}
+    ${panel("meet.notes", `<dl class="kv">${["todo", "decision", "summary"].map((k) => `<dt>${esc(t("meet." + k))}</dt><dd class="mut">${esc(t("meet.notesEmpty"))}</dd>`).join("")}</dl>`)}</div></div>`;
+
+const meetAfter = () => panel("meet.afterTitle", `<ol class="flow">${[1, 2, 3, 4, 5].map((n) => `<li><b>${esc(t(`meet.s${n}`))}</b><span>${esc(t(`meet.s${n}D`))}</span></li>`).join("")}</ol>`);
+
+function vMeetings() {
+  if (!currentWs()) return vChat();
+  return doneNote() + head(t("nav.meetings")) + `<div class="body"><div class="stack">${soonNote(t("soon.meetings"))}
+    <div class="seg" role="group" aria-label="${esc(t("meet.view"))}">${MEET.map((k) => `<button data-a="meet" data-v="${k}" aria-pressed="${state.meet === k}">${esc(t("meet.v." + k))}</button>`).join("")}</div>
+    ${{ book: meetBook, live: meetLive, after: meetAfter }[state.meet]()}</div></div>`;
+}
+
+// 게스트는 로그인하지 않고 들어온다. 링크 주소의 형식은 서버가 정해지면 맞춘다.
+const vGuest = () => center(t("guest.title"), t("guest.desc"), `${soonNote(t("guest.soon"))}${off(`<div class="stack">
+  ${field("gn", t("guest.name"), '<input class="inp" id="gn" maxlength="50">')}
+  ${field("gl", t("guest.lang"), '<select class="inp" id="gl"><option value="ko">한국어</option><option value="en">English</option></select>')}</div>
+  <p class="note2">${ic("mic", "s")}<span>${esc(t("meet.notice"))}</span></p><div class="acts"><button type="button" class="btn">${esc(t("guest.enter"))}</button></div>`)}`);
 
 function activitiesHtml(feed) {
   if (!feed || feed.loading) return loadingHtml();
@@ -899,6 +999,11 @@ function activitiesHtml(feed) {
     </a>`).join("")}</div>`;
 }
 
+const libDocs = () => `${soonNote(t("lib.docsSoon"))}${off(`<div class="fg find"><div class="w">${field("dq", t("lib.docsSearch"), '<input class="inp" id="dq" type="search">')}</div>${field("df", t("lib.from"), '<input class="inp" id="df" type="date">')}${field("dt", t("lib.to"), '<input class="inp" id="dt" type="date">')}</div>`)}
+  ${empty(t("lib.docsEmpty"), t("lib.docsSoonHint"))}`;
+const libFiles = () => `${soonNote(t("lib.filesSoon"))}${off(`<button type="button" class="btn">${ic("plus", "s")}${esc(t("lib.upload"))}</button>`)}
+  ${empty(t("lib.filesEmpty"), t("lib.filesSoonHint"))}<p class="sub m0">${esc(t("lib.filesRule"))}</p>`;
+
 function vLibrary() {
   if (!currentWs()) return vChat();
   const github = state.lib === "github", feed = state.activities;
@@ -909,7 +1014,7 @@ function vLibrary() {
   return doneNote() + head(t("nav.library")) + `<div class="body"><div class="row gap" style="gap:12px;flex-wrap:wrap">
     <div class="seg" role="group" aria-label="${esc(t("lib.kind"))}">${["docs", "github", "files"].map((k) => `<button data-a="lib" data-v="${k}" aria-pressed="${state.lib === k}">${esc(t("lib." + k))}</button>`).join("")}</div>
     ${controls}</div>
-    <div id="lib" aria-live="polite" style="margin-top:14px">${github ? activitiesHtml(feed) : empty(t("lib." + state.lib + "Soon"), t("lib." + state.lib + "SoonHint"))}</div></div>`;
+    <div id="lib" aria-live="polite" style="margin-top:14px">${github ? activitiesHtml(feed) : `<div class="stack">${state.lib === "docs" ? libDocs() : libFiles()}</div>`}</div></div>`;
 }
 
 async function loadActivities(branch = "") {
@@ -983,14 +1088,14 @@ function vManage() {
 
 const VIEWS = {
   chat: vChat,
-  meetings: soon("meetings"),
+  meetings: vMeetings,
   calendar: soon("calendar"),
   goals: soon("goals"),
   library: vLibrary,
   settings: vSettings,
   manage: vManage,
 };
-const FULL = { workspaces: vWorkspaces, wsnew: vWsNew, invite: vInvite, approve: vApprove };
+const FULL = { workspaces: vWorkspaces, wsnew: vWsNew, invite: vInvite, approve: vApprove, guest: vGuest };
 
 // ───────── 그리기와 주소 ─────────
 
@@ -999,7 +1104,7 @@ function render() {
   if (state.screen === "loading") root.innerHTML = `<div class="screen-center" role="status"><span class="spin lg"></span><span class="sr">${esc(t("common.loading"))}</span></div>`;
   else if (state.screen === "error") root.innerHTML = center(t("err.serverTitle"), t("err.serverDesc"), `<button class="btn" data-a="boot">${esc(t("common.retry"))}</button>`);
   else if (state.screen === "out") {
-    root.innerHTML = state.view === "invite" ? vInvite() : state.view === "approve" ? vApprove() : state.view === "loginfail" ? vLoginFail() : vLogin();
+    root.innerHTML = state.view === "invite" ? vInvite() : state.view === "approve" ? vApprove() : state.view === "guest" ? vGuest() : state.view === "loginfail" ? vLoginFail() : vLogin();
     startLanding();
   }
   else if (FULL[state.view]) root.innerHTML = FULL[state.view]();
@@ -1083,7 +1188,7 @@ function enterWs(id) {
   state.wsId = id;
   state.wsm = false;
   if (!currentWs()?.done) try { localStorage.setItem("puzzle.ws", id); } catch { /* 저장소를 쓸 수 없음 */ }
-  go(["workspaces", "wsnew", "invite", "approve"].includes(state.view) || currentWs()?.done ? "chat" : state.view);
+  go(Object.hasOwn(FULL, state.view) || currentWs()?.done ? "chat" : state.view);
 }
 
 // ───────── 초대 ─────────
@@ -1164,7 +1269,7 @@ const ACTIONS = {
     landPhase("sc");
     landTimer = setTimeout(() => landPhase("as"), 1350);
   },
-  openai() { hideCardBanner(); if (state.drw !== "ai") ACTIONS.drw("ai"); },
+  openai() { hideCardBanner(); ACTIONS.aitab("wait"); if (state.drw !== "ai") ACTIONS.drw("ai"); },
   close: closeModal,
   recon: () => connectHub(),
   reload: (v) => loadThread(v),
@@ -1180,6 +1285,7 @@ const ACTIONS = {
     renderDrawer();
     if (state.drw) {
       $("#dh").focus();
+      if (state.drw === "ct") loadMates();
       if (state.drw === "ai") {
         move($("#drw .drh svg"), [{ transform: "rotate(-120deg) scale(.3)" }, {}], { duration: 560, delay: 120, fill: "backwards", easing: "cubic-bezier(.18, .9, .24, 1.12)" });
         cardPanel?.view.enter();
@@ -1188,7 +1294,20 @@ const ACTIONS = {
       renderTop();
     } else (was === "ct" ? $(".ctb") : $("#fab"))?.focus();
   },
-  aiask: () => toast(t("ai.askHint")),
+  // 고치던 카드가 남도록 창을 다시 그리지 않고 탭만 바꾼다.
+  aitab(v) {
+    state.aiTab = v;
+    for (const k of ["wait", "ask"]) {
+      const b = $("#ai-" + k);
+      if (!b) return;
+      b.setAttribute("aria-selected", String(k === v));
+      b.tabIndex = k === v ? 0 : -1;
+      $(`#ai-${k}-p`).hidden = k !== v;
+    }
+    if (!$("#cards")) aiDrawn = aiHtml();
+  },
+  attach: () => toast(t("chat.fileSoon")),
+  meet(v) { state.meet = v; renderView(); $(".body").scrollTop = 0; },
   // D-9: PM이 완료한 워크스페이스를 다시 진행 중으로 돌린다.
   reopen: (v, b) => busy(b, async () => {
     const id = state.wsId;
@@ -1393,7 +1512,28 @@ document.addEventListener("change", (e) => {
   if (e.target.id === "lib-branch") loadActivities(e.target.value);
 });
 
+// 파일을 놓아도 브라우저가 파일을 열며 앱을 떠나지 않게 막는다. 올리는 기능은 서버가 나오면 여기에 잇는다(FN-009, FN-036).
+const hasFiles = (e) => [...(e.dataTransfer?.types || [])].includes("Files");
+const dropOn = (on) => $(".ccol")?.classList.toggle("drop", on);
+document.addEventListener("dragover", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = "none";
+  dropOn(!!e.target.closest?.(".ccol"));
+});
+document.addEventListener("dragleave", (e) => { if (!e.relatedTarget) dropOn(false); });
+document.addEventListener("drop", (e) => {
+  if (!hasFiles(e)) return;
+  e.preventDefault();
+  dropOn(false);
+});
+
 document.addEventListener("keydown", (e) => {
+  if (["ai-wait", "ai-ask"].includes(e.target.id) && ["ArrowLeft", "ArrowRight"].includes(e.key)) {
+    const next = e.target.id === "ai-wait" ? "ask" : "wait";
+    ACTIONS.aitab(next);
+    return $("#ai-" + next).focus();
+  }
   if (e.key !== "Escape" || e.isComposing) return;
   if ($("#layer").innerHTML) closeModal();
   else if (state.wsm) ACTIONS.wsm();

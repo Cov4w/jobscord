@@ -215,6 +215,8 @@ const PuzzleCards = (() => {
 
       if (failed(c)) return h + `<p class="err" style="margin-top:8px">저장하지 못한 곳이 있습니다. 다시 시도하면 실패한 곳에만 저장합니다.</p>${err}<div class="acts"><button class="btn sm" data-c="retry" ${off}>다시 시도</button></div></article>`;
       if (unknown(c)) return h + `<div class="note w" style="margin-top:10px"><span class="t">외부 결과 확인 필요 (자동 재전송 차단). 연결한 서비스에서 저장됐는지 확인해 주세요.</span></div></article>`;
+      // 1차 승인이 끝난 카드. 동의를 받는 서버가 나올 때까지 버튼은 막아 둔다(FN-018).
+      if (c.status === "awaiting_consent") return h + `<p class="wh" id="cd-${id}-w" style="margin-top:10px">대상 팀원이 모두 동의하면 저장합니다. 한 명이라도 거절하면 바로 반려됩니다.</p>${err}<div class="acts"><button class="btn sm" disabled aria-describedby="cd-${id}-w">동의</button><button class="btn ln sm" disabled aria-describedby="cd-${id}-w">거절</button><span class="pill">준비 중</span></div></article>`;
       if (!open) return h + err + "</article>";
       if (u.confirm) return h + `<div class="note e" style="margin-top:10px"><span class="t">이 일정을 취소할까요? 모든 팀원의 일정표에서 사라집니다.</span></div>${err}<div class="acts"><button class="btn rd sm" data-c="approve" ${off}>일정 취소하기</button><button class="btn gh sm" data-c="confirm-x" ${off}>돌아가기</button></div></article>`;
 

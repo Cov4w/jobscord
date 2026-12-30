@@ -27,16 +27,18 @@
   --hl: #F1E3A6;
   --f: 'SUIT Variable', 'SUIT', 'Pretendard Variable', Pretendard, 'Malgun Gothic', system-ui, sans-serif;
   /* AI 버튼 자리. 모든 메뉴에서 같고, 버튼·AI 창·새 카드 알림·대화 입력창이 이 값을 함께 쓴다. */
+  --page: 1240px;                    /* 오른쪽 창을 열었을 때의 본문 너비. 모든 메뉴가 같다 */
+  --ai-s: 64px;                      /* 버튼 지름 */
   --ai-r: 40px;                      /* 버튼 오른쪽 여백 */
-  --ai-b: 33px;                      /* 버튼 아래 여백: 팀 대화 입력창과 가운데가 맞는 높이 */
-  --ai-up: calc(var(--ai-b) + 64px); /* 버튼 바로 위(버튼 52px + 간격 12px) */
+  --ai-b: 27px;                      /* 버튼 아래 여백: 팀 대화 입력창과 가운데가 맞는 높이 */
+  --ai-up: calc(var(--ai-b) + var(--ai-s) + 12px); /* 버튼 바로 위 */
   --ai-wr: var(--ai-r);              /* AI 창 오른쪽 여백 */
   --ai-top: 82px;                    /* AI 창이 상단 메뉴를 덮지 않게 남기는 높이 */
   --out: cubic-bezier(.16, 1, .3, 1);
   --fit: cubic-bezier(.18, .9, .24, 1.12); /* 로그인 화면의 퍼즐 조각과 같은 움직임 */
 }
-@media (max-width: 900px) { :root { --ai-r: 24px; --ai-b: 25px; --ai-top: 111px; } }
-@media (max-width: 640px) { :root { --ai-r: 22px; --ai-b: 23px; --ai-wr: 8px; } }
+@media (max-width: 900px) { :root { --ai-s: 56px; --ai-r: 24px; --ai-b: 23px; --ai-top: 111px; } }
+@media (max-width: 640px) { :root { --ai-r: 22px; --ai-b: 21px; --ai-wr: 8px; } }
 
 * { box-sizing: border-box; min-width: 0; }
 html, body { height: 100%; }
@@ -284,13 +286,15 @@ button { cursor: pointer; }
 .main { display: flex; flex-direction: column; min-height: 0; background: var(--bg); }
 .vh {
   flex: none; display: flex; align-items: center; gap: 10px 14px; flex-wrap: wrap;
-  min-height: 62px; padding: 18px 28px 10px; max-width: 1240px; width: 100%; margin: 0 auto;
+  min-height: 62px; padding: 18px 28px 10px; width: 100%;
 }
 .vh .tt { flex: 1 1 200px; }
 .vh h1 { margin: 0; font-size: 24px; font-weight: 800; letter-spacing: -.5px; }
 .vh .s { margin: 2px 0 0; font-size: 13px; color: var(--mut); }
 .vh .act { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
-.main #view > *:not(.vh) { max-width: 1240px; width: 100%; margin-left: auto; margin-right: auto; }
+/* 평소에는 본문이 화면을 채우고, 오른쪽 창이 들어갈 자리가 있는 화면에서는 창을 열 때 본문이 비켜 준다. */
+#view { width: 100%; max-width: 100%; transition: max-width .46s var(--out); }
+.main #view > *:not(.vh) { width: 100%; }
 .body { flex: 1; min-height: 0; overflow-y: auto; padding: 16px 28px 28px; }
 .wrap { max-width: 1160px; margin: 0 auto; }
 
@@ -346,7 +350,7 @@ button { cursor: pointer; }
 .msg .who:hover:not(:disabled) { text-decoration: underline; text-underline-offset: 3px; }
 .msg .who:disabled { cursor: default; }
 .msg time { margin-left: 8px; font-size: 12px; color: var(--mut); }
-.msg p { margin: 3px 0 0; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
+.msg p { margin: 3px 0 0; font-size: 15px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; max-width: 100ch; }
 .msg.cont { margin-top: -10px; }
 .msg.cont > .av { visibility: hidden; height: 0; }
 
@@ -362,7 +366,7 @@ button { cursor: pointer; }
 /* AI 버튼과 오른쪽 창 */
 .fab {
   position: absolute; right: var(--ai-r); bottom: var(--ai-b); z-index: 55;
-  width: 52px; height: 52px; border-radius: 50%; border: 1px solid var(--line2);
+  width: var(--ai-s); height: var(--ai-s); border-radius: 50%; border: 1px solid var(--line2);
   background: #fff; display: grid; place-items: center; padding: 0; color: var(--ink);
   box-shadow: 0 6px 20px rgba(27, 42, 36, .16);
   transition: background .2s, border-color .2s, color .2s, box-shadow .2s, transform .12s;
@@ -528,17 +532,22 @@ select.inp {
 .drw.ct { top: 68px; height: min(660px, calc(100% - 170px)); transform-origin: top right; }
 /* AI 창은 AI 버튼에서 둥글게 펼쳐지고, 닫으면 버튼으로 다시 들어간다 */
 .drw:not(.ct) {
-  --at: calc(100% - var(--ai-r) - 26px + var(--ai-wr)) calc(100% + 38px); /* AI 버튼의 가운데 */
+  --at: calc(100% - var(--ai-r) - var(--ai-s) / 2 + var(--ai-wr)) calc(100% + 12px + var(--ai-s) / 2); /* AI 버튼의 가운데 */
   right: var(--ai-wr); bottom: var(--ai-up);
-  width: min(560px, calc(100% - 32px));
-  height: min(780px, calc(100% - var(--ai-up) - var(--ai-top)));
-  transform: none; opacity: 1; clip-path: circle(26px at var(--at));
+  /* 본문 오른쪽 여백을 채운다. 여백이 좁은 화면에서는 600px를 지키며 본문 위에 뜬다. */
+  width: min(clamp(600px, calc(100% - var(--page) + 4px - var(--ai-wr)), 760px), calc(100% - 32px));
+  height: min(920px, calc(100% - var(--ai-up) - var(--ai-top)));
+  transform: none; opacity: 1; clip-path: circle(calc(var(--ai-s) / 2) at var(--at));
   transition: clip-path .24s cubic-bezier(.4, 0, .6, 1), visibility 0s .24s;
 }
-.app.drw-open .drw:not(.ct) { clip-path: circle(1080px at var(--at)); transition: clip-path .56s cubic-bezier(.32, .72, 0, 1); }
+.app.drw-open .drw:not(.ct) { clip-path: circle(1400px at var(--at)); transition: clip-path .56s cubic-bezier(.32, .72, 0, 1); }
 .body { padding-bottom: var(--ai-up); } /* 맨 아래까지 내렸을 때 AI 버튼이 내용을 가리지 않게 */
-/* 팀 대화의 보내기 버튼이 AI 버튼과 겹치지 않게 자리를 비운다. 넓은 화면은 옆 여백에 버튼이 있어 비우지 않는다. */
-.cmp { padding-right: max(20px, calc(var(--ai-r) + 35px - max(0px, (100vw - 1240px) / 2))); }
+/* 팀 대화의 보내기 버튼이 AI 버튼과 겹치지 않게 자리를 비운다. 넓은 화면에서 창을 열면 버튼이 본문 밖에 있어 비우지 않는다. */
+.cmp { padding-right: calc(var(--ai-r) + var(--ai-s) - 17px); transition: padding-right .46s var(--out); }
+@media (min-width: 1876px) { /* 본문 1240 + 창 600 + 오른쪽 여백 */
+  .app.drw-open #view { max-width: max(var(--page), calc(100% - 760px + 4px - var(--ai-wr))); } /* 창이 가장 넓어진 뒤에는 본문이 남는 자리를 쓴다 */
+  .app.drw-open .cmp { padding-right: 20px; }
+}
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--line); padding: 0 12px; overflow-x: auto; scrollbar-width: none; flex: none; }
 .tabs button {
   border: 0; background: none; min-height: 44px; padding: 0 10px; font-size: 14px; font-weight: 600;
@@ -560,14 +569,14 @@ select.inp {
 @media (max-width: 900px) {
   .side { padding-top: 8px; }
   .wsb b { max-width: 120px; }
-  .cmp { padding-right: calc(var(--ai-r) + 51px); }
+  .cmp { padding-right: calc(var(--ai-r) + var(--ai-s) - 1px); }
 }
 @media (max-width: 640px) {
   .side .me > span:last-child, .ctb span:not(.badge), .acct { display: none; }
   .side .brand { margin: 0; font-size: 0; gap: 0; }
   .wsb b { max-width: 92px; }
   .msgs { padding: 16px 14px; }
-  .cmp { padding: 10px calc(var(--ai-r) + 47px) 14px 12px; }
+  .cmp { padding: 10px calc(var(--ai-r) + var(--ai-s) - 5px) 14px 12px; }
   .vh h1 { font-size: 21px; }
   .vh .act { justify-content: flex-start; }
   .panel { padding: 16px; }
@@ -621,7 +630,7 @@ textarea.inp { padding: 10px 14px; min-height: 78px; resize: vertical; line-heig
   display: flex; align-items: center; gap: 10px; max-width: 340px;
   padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line);
   background: var(--bg); color: var(--ink); box-shadow: 0 10px 28px rgba(0, 0, 0, .14);
-  text-align: left; transform-origin: calc(100% - 26px) calc(100% + 38px); animation: cardpop .42s var(--out);
+  text-align: left; transform-origin: calc(100% - var(--ai-s) / 2) calc(100% + 12px + var(--ai-s) / 2); animation: cardpop .42s var(--out);
 }
 .card-pop:hover { border-color: var(--co); }
 .card-pop-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--co); flex: none; }
@@ -641,3 +650,103 @@ textarea.inp { padding: 10px 14px; min-height: 78px; resize: vertical; line-heig
 .idle .move-p { animation: idle 4.2s ease-in-out infinite; }
 @keyframes idle { 0%, 100% { transform: translate(26px, -24px) rotate(14deg); } 50% { transform: translate(12px, -10px) rotate(-2deg); } }
 .app:not(.drw-open) .idle .move-p { animation-play-state: paused; }
+
+/* ───────── v1.6.0 화면: 서버를 기다리는 기능은 모양만 두고 막아 둔다 ───────── */
+.off { border: 0; margin: 0; padding: 0; }
+.off :is(.inp, input):disabled { background-color: var(--pane); color: var(--ink2); opacity: 1; cursor: not-allowed; }
+.off .send:disabled { opacity: .45; cursor: not-allowed; filter: none; }
+.off .ck { color: var(--ink2); }
+.note .pill { flex: none; }
+.blank { margin: 0; padding: 14px 16px; border: 1px dashed var(--line2); border-radius: 10px; color: var(--ink2); font-size: 14px; }
+.stack > .seg { align-self: flex-start; }
+.plain { margin: 0; padding-left: 18px; font-size: 14px; color: var(--ink2); line-height: 1.8; }
+.kv { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 10px 14px; margin: 0; font-size: 14px; }
+.kv dd { margin: 0; color: var(--ink2); }
+
+/* 채팅 파일 */
+.ccol { position: relative; }
+.clip { width: 44px; height: 44px; }
+.clip[aria-disabled=true] { cursor: default; }
+.dropz {
+  position: absolute; inset: 8px; z-index: 5; display: none; place-content: center; justify-items: center; gap: 6px;
+  border: 2px dashed var(--co); border-radius: 12px; background: var(--coL2); color: var(--co2); font-size: 14px; pointer-events: none;
+}
+.dropz b { font-size: 16px; }
+.ccol.drop .dropz { display: grid; }
+
+/* 1:1 메시지 읽기 전용, AI 물어보기 */
+.note.drf { border-radius: 0; padding: 14px 16px; }
+.askp { flex: 1; min-height: 0; display: flex; flex-direction: column; }
+
+/* 작업중이에요: 조각이 하나씩 날아와 맞춰지고, 다 맞으면 판이 한 번 튀고 다시 흩어진다.
+   닫혀 있으면 AI 버튼이, 열려 있으면 AI 창이 움직인다. 동작 줄이기를 켜면 맞춰진 모습으로 멈춘다. */
+@property --ai-a { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+#ai-work { display: flow-root; }
+.drw .ac { max-width: none; }
+.wk { display: flex; align-items: center; gap: 52px; margin-bottom: 14px; padding: 44px 32px 44px 52px; border-radius: 12px; background: var(--coL2); overflow: hidden; }
+.wk b { font-size: 20px; line-height: 1.35; color: var(--co2); }
+.wk .t2 > span { color: var(--ink2); }
+.wk-b { position: relative; flex: none; width: 200px; aspect-ratio: 3/2; animation: wkb 3.8s var(--out) infinite; }
+.wk-b::before { content: ""; position: absolute; inset: 0; border: 2px dashed var(--mint); border-radius: 10px; }
+.wk-b svg { position: absolute; width: 46.667%; height: 70%; overflow: visible; animation: wk 3.8s var(--fit) calc(var(--i) * 130ms) infinite both; }
+@keyframes wk {
+  0%, 6% { transform: translate(calc(var(--x) * .6), calc(var(--y) * .6)) rotate(var(--r)); }
+  26%, 76% { transform: none; }
+  96%, 100% { transform: translate(calc(var(--x) * .6), calc(var(--y) * .6)) rotate(var(--r)); }
+}
+@keyframes wkb { 0%, 45%, 62%, 100% { transform: none; } 51% { transform: scale(1.07); } }
+
+/* AI 버튼: 로고 자리에 작은 판이 들어오고 테두리를 따라 빛이 돈다 */
+.fab-w { display: grid; opacity: 0; transform: scale(.4); transition: transform .38s var(--fit), opacity .16s; }
+.fab-w .wk-b { width: 36px; }
+.fab-w .wk-b::before { display: none; }
+.fab.work[aria-expanded=false] .fab-w { opacity: 1; transform: none; }
+.fab.work[aria-expanded=false] .fab-p { opacity: 0; transform: rotate(90deg) scale(.4); }
+.fab::before {
+  content: ""; position: absolute; inset: -5px; border-radius: 50%; padding: 4px; opacity: 0; pointer-events: none;
+  background: conic-gradient(var(--coL) 25%, var(--co) 85%, var(--or)); transition: opacity .2s;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+.fab.work[aria-expanded=false]::before { opacity: 1; animation: spin 1.8s linear infinite; }
+
+/* AI 창: 같은 빛이 창 테두리를 돈다 */
+.drw.work:not(.ct)::after {
+  content: ""; position: absolute; inset: 0; z-index: 2; border-radius: 15px; padding: 3px; pointer-events: none;
+  background: conic-gradient(from var(--ai-a), var(--coL) 55%, var(--co) 92%, var(--or)); animation: edge 3.8s linear infinite;
+  -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0); -webkit-mask-composite: xor;
+  mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0);
+}
+@keyframes edge { to { --ai-a: 360deg; } }
+
+/* 보이지 않는 쪽은 멈춘다 */
+.app:not(.drw-open) .wk :is(.wk-b, svg), .app:not(.drw-open) .drw::after,
+.fab:not(.work) .fab-w :is(.wk-b, svg), .fab[aria-expanded=true] .fab-w :is(.wk-b, svg) { animation-play-state: paused; }
+
+/* 회의 */
+.fg.two { grid-template-columns: 1fr 1fr; }
+.cks { display: flex; flex-wrap: wrap; gap: 0 18px; }
+.mbar { display: flex; align-items: center; gap: 12px 20px; flex-wrap: wrap; }
+.mbar .t2 { flex: 1 1 260px; }
+.mbar .t2 > span { color: var(--ink2); }
+.mgrid { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+.mon { width: 100%; border-collapse: collapse; table-layout: fixed; font-size: 13.5px; text-align: center; }
+.mon caption { padding-bottom: 6px; font-weight: 700; text-align: left; }
+.mon th { padding: 4px 0; font-size: 12.5px; font-weight: 600; color: var(--ink2); }
+.mon td { height: 36px; padding: 0; border-top: 1px solid var(--line); }
+.mon td[aria-current] span { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 50%; background: var(--co); color: #fff; font-weight: 700; }
+.lgd { display: flex; gap: 16px; margin: 10px 0 0; font-size: 13px; color: var(--ink2); }
+.lgd span { display: inline-flex; align-items: center; gap: 6px; }
+.lgd i { background: var(--co); }
+.lgd .pt { width: 7px; height: 7px; border-radius: 50%; }
+.lgd .bd { width: 20px; height: 6px; border-radius: 3px; }
+.flow { list-style: none; counter-reset: s; margin: 10px 0 0; padding: 0; max-width: 680px; }
+.flow li { counter-increment: s; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 2px 14px; padding: 12px 0; border-top: 1px solid var(--line); }
+.flow li:first-child { border-top: 0; }
+.flow li::before { content: counter(s); grid-row: 1 / 3; display: grid; place-items: center; width: 28px; height: 28px; border-radius: 50%; background: var(--coL); color: var(--co2); font-size: 14px; font-weight: 700; }
+.flow span { font-size: 14px; color: var(--ink2); }
+.cen .off { margin-top: 18px; }
+.cen .note2 { margin-top: 16px; color: var(--ink2); }
+.find .w { grid-column: auto; }
+@media (max-width: 900px) { .mgrid { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .wk { flex-direction: column; gap: 30px; padding: 40px 16px 22px; text-align: center; } .wk-b { width: 150px; } }
