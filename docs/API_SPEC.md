@@ -205,7 +205,7 @@ RETURNING invite_id, meeting_id;
 |[v1.5.1 구현 예정]|POST /api/me/vault/{provider}/connect|google 또는 github, {purpose} → 302 OAuth 동의|
 |[v1.5.1 구현 예정]|GET /api/me/vault/{provider}/callback|code, state 검증 → 금고 저장 후 302 설정 화면|
 |[구현 완료]|DELETE /api/me/vault/{provider}|본인 실행 권한 철회 204|
-|[구현 완료]|DELETE /api/me|본인 재확인 → 단독 PM인 팀이 있으면 409 SOLE_PM. 탈퇴 시 개인정보·토큰 삭제, 세션 종료, 팀 대화 작성자 익명화 후 204 (NFR-11)|
+|[구현 완료]|DELETE /api/me|본인 재확인 → 단독 PM인 팀이 있으면(완료된 팀 포함) 409 SOLE_PM. 탈퇴 시 개인정보·토큰 삭제, 세션 종료, 팀 대화 작성자 익명화 후 204 (NFR-11)|
 
 확정 일정 DTO는 `{event_id, scope, owner_id, title, start, end, version}`이다. 서버가 personal은 본인 ID, team은 워크스페이스 ID로 owner_id를 지정한다. all은 조회 전용이다. 외부 매핑은 §6을 따른다.
 
@@ -580,7 +580,7 @@ Puzzle 승인 UI → MainServer 권한·버전·잠금 검사 → §3 최종 승
 |자료실 파일 삭제|워크스페이스 전원 가능, 클라이언트 재확인(12/23 회의 결정)|
 |DM|신규 대화·전송은 공통 활성 멤버, 과거 조회는 두 당사자만|
 |게스트|해당 회의 음성·실시간 자막만 허용|
-|회원 탈퇴|본인, 단독 PM이면 409 SOLE_PM|
+|회원 탈퇴|본인, 단독 PM이면(완료된 팀 포함) 409 SOLE_PM|
 
 ### 오류 처리
 

@@ -316,10 +316,11 @@ public sealed class UserRepository(NpgsqlDataSource dataSource, ITokenCipher cip
             SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
             WHERE m.user_id = @userId ORDER BY w.id FOR UPDATE OF w
             """));
+        // 완료된 워크스페이스도 PM이 재개할 수 있으므로 함께 검사한다 (FN-043).
         if (await conn.ExecuteScalarAsync<bool>(Command("""
             SELECT EXISTS (
-                SELECT FROM workspace_members m JOIN workspaces w ON w.id = m.workspace_id
-                WHERE m.user_id = @userId AND m.is_pm AND w.archived_at IS NULL
+                SELECT FROM workspace_members m
+                WHERE m.user_id = @userId AND m.is_pm
                   AND NOT EXISTS (SELECT FROM workspace_members p
                       WHERE p.workspace_id = m.workspace_id AND p.is_pm AND p.user_id <> @userId))
             """))) return false;
