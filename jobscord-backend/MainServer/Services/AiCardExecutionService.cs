@@ -20,7 +20,6 @@ public sealed class AiCardExecutionService(IAiCardRepository cards, IMcpClientSe
         {
             "create_event" => "calendar.create",
             "update_event" => Field("operation") is "delete" or "cancel" || HasTrue("cancel") ? "calendar.delete" : "calendar.update",
-            "summary" or "minutes" or "resource" when Field("target") == "google_docs" || Field("destination") == "google_docs" => "docs.create",
             "github_issue" => "issues.create",
             "todo" when Field("target") == "github" || !string.IsNullOrWhiteSpace(Field("repository_id")) => "issues.create",
             _ => null
@@ -54,7 +53,7 @@ public sealed class AiCardExecutionService(IAiCardRepository cards, IMcpClientSe
             ToolName = tool, OAuthScopeRef = userId.ToString(),
             Arguments = card.proposal.Deserialize<Dictionary<string, object?>>()!
         };
-        // 실행 계정(승인한 사람)의 토큰만 넘긴다. 캘린더·문서는 WBS 4.3 Google 금고에서 받는다.
+        // 실행 계정(승인한 사람)의 토큰만 넘긴다. 캘린더는 WBS 4.3 Google 금고에서 받는다.
         var token = options.Value.ExecutionMode != "live" ? null
             : tool == "issues.create" ? await users.GetGitHubAccessTokenAsync(userId, ct)
             : googleVault is null ? null : await googleVault.GetAccessTokenAsync(userId, ct);

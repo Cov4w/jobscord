@@ -30,9 +30,9 @@ public class GoogleVaultServiceTests
     }
 
     [Theory]
-    [InlineData("https://www.googleapis.com/auth/calendar.events https://www.googleapis.com/auth/drive.file", true)]
+    [InlineData("https://www.googleapis.com/auth/calendar.events", true)]
     [InlineData("openid email https://www.googleapis.com/auth/drive.file https://www.googleapis.com/auth/calendar.events", true)]
-    [InlineData("https://www.googleapis.com/auth/calendar.events", false)] // 문서 권한 체크를 풀었음
+    [InlineData("https://www.googleapis.com/auth/drive.file", false)]
     [InlineData("https://www.googleapis.com/auth/calendar.events.readonly https://www.googleapis.com/auth/drive.file", false)]
     [InlineData("", false)]
     [InlineData(null, false)]
@@ -41,7 +41,7 @@ public class GoogleVaultServiceTests
     [Theory]
     [InlineData(null, "login-id")]
     [InlineData("vault-id", "vault-id")]
-    public async Task ChallengeAsksForOfflineCalendarAndDocsConsent(string? vaultClient, string expectedClient)
+    public async Task ChallengeAsksForOfflineCalendarConsent(string? vaultClient, string expectedClient)
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -63,7 +63,9 @@ public class GoogleVaultServiceTests
         Assert.Equal("https://puzzle.example/api/me/vault/google/callback", query["redirect_uri"].ToString());
         Assert.Equal("offline", query["access_type"].ToString());
         Assert.Equal("consent", query["prompt"].ToString());
-        foreach (var scope in GoogleVaultService.Scopes) Assert.Contains(scope, query["scope"].ToString().Split(' '));
+        var scopes = query["scope"].ToString().Split(' ');
+        Assert.Contains("https://www.googleapis.com/auth/calendar.events", scopes);
+        Assert.DoesNotContain("https://www.googleapis.com/auth/drive.file", scopes);
         Assert.DoesNotContain(user.ToString(), url.ToString()); // 사용자 Id는 암호화된 state 안에만 있다
     }
 
