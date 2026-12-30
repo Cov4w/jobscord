@@ -177,6 +177,8 @@ builder.Services
 
 builder.Services.AddAuthorization();
 builder.Services.AddMemoryCache();
+builder.Services.AddHttpClient<IRtcEventPublisher, RtcEventPublisher>(client => client.Timeout = TimeSpan.FromSeconds(3))
+    .RedactLoggedHeaders(["X-Internal-Secret"]);
 builder.Services.AddHttpClient<IGoogleVaultService, GoogleVaultService>(client => client.Timeout = TimeSpan.FromSeconds(15));
 
 builder.Services.Configure<McpServerOptions>(builder.Configuration.GetSection(McpServerOptions.SectionName));

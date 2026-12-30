@@ -16,7 +16,7 @@ public class WorkspacesControllerTests
 
     public WorkspacesControllerTests()
     {
-        controller = new(repo, null!, null!, null!) { ControllerContext = MeControllerTests.Context(repo.Members[0]) };
+        controller = new(repo, null!, null!, null!, null!) { ControllerContext = MeControllerTests.Context(repo.Members[0]) };
     }
 
     [Fact]
@@ -122,7 +122,7 @@ public class WorkspacesControllerTests
         Assert.IsType<OkObjectResult>(await controller.UpdateAiConfig(workspace, new("local_pc2", "qwen4"), default));
     }
 
-    private sealed class Workspaces : IWorkspaceRepository
+    internal sealed class Workspaces : IWorkspaceRepository
     {
         public bool Pm = true, Completed;
         public Guid[] Members = [Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid(), Guid.NewGuid()];
