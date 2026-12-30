@@ -127,6 +127,9 @@ def validate_candidates(raw_items, events, recent_context=None, open_pending=Non
             card["proposal"] = proposal
             card["source_ids"] = [sid for sid, _ in evidence]
             card["evidence_quotes"] = [quote for _, quote in evidence]
+        earliest = min((by_id[sid] for sid in card["source_ids"]), key=lambda row: row.get("seq", 0))
+        speaker = earliest.get("speaker_id")
+        card["proposer_id"] = speaker if isinstance(speaker, str) and speaker.strip() else None
         seed = json.dumps([ws_id, source_type, sorted(set(card["source_ids"])),
                            card["action_type"], card["proposal"]], sort_keys=True, separators=(",", ":"))
         card["idempotency_key"] = hashlib.sha256(seed.encode()).hexdigest()[:32]
@@ -222,9 +225,8 @@ class Pc2Client:
             if not isinstance(content, str):
                 raise ValueError("invalid PC2 content")
             parsed = json.loads(_strip_fences(content))
-        except (urllib.error.URLError, TimeoutError, KeyError, IndexError, ValueError, TypeError) as exc:
-            log.warning("PC2 P1 call failed (isolated per NFR-13): %s", exc)
-            return []
+            if not isinstance(parsed, list):
+                raise ValueError("invalid PC2 candidate list")
         finally:
             log.log(logging.WARNING if finish_reason == "length" else logging.INFO,
                     "PC2 P1 model=%s elapsed_s=%.3f finish_reason=%s events=%d open_pending=%d",
@@ -236,24 +238,20 @@ class Pc2Client:
     def push_cards(self, workspace_id, cards):
         if not cards or not self.main_server_url or not self.internal_secret.strip():
             return 0
-        try:
-            res = self._request_json(
-                f"{self.main_server_url}/internal/ai-cards",
-                {"X-Internal-Secret": self.internal_secret},
-                body={"workspace_id": workspace_id, "cards": cards},
-                timeout=5.0,
-            )
-            inserted = int(res.get("inserted", 0))
-            merged = int(res.get("merged", 0))
-            log.info("Pushed cards to MainServer workspace=%s inserted=%d merged=%d total=%d",
-                     workspace_id, inserted, merged, len(cards))
-            return inserted + merged
-        except (urllib.error.URLError, TimeoutError, ValueError, TypeError) as exc:
-            log.warning("MainServer card push failed: %s", exc)
-            return 0
+        res = self._request_json(
+            f"{self.main_server_url}/internal/ai-cards",
+            {"X-Internal-Secret": self.internal_secret},
+            body={"workspace_id": workspace_id, "cards": cards},
+            timeout=5.0,
+        )
+        inserted = int(res.get("inserted", 0))
+        merged = int(res.get("merged", 0))
+        log.info("Pushed cards to MainServer workspace=%s inserted=%d merged=%d total=%d",
+                 workspace_id, inserted, merged, len(cards))
+        return inserted + merged
 
     def handle(self, job):
-        if job["priority"] == "P1":
+        if job["priority"] == "P1" and self.configured:
             events = job["payload"].get("events", [])
             if not events:
                 return 0

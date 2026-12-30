@@ -13,6 +13,8 @@ from server import AmbientServer
 
 
 def event(n=1, text="점심 메뉴", ws="w", **extra):
+    if "meeting_id" in extra:
+        extra.setdefault("source_version", 1)
     return dict(workspace_id=ws, uttr_id=str(n), seq=n, raw_text=text, speaker_id="s",
                 timestamp="2026-12-01T01:00:00Z", lang="ko", is_final=True) | extra
 
@@ -62,13 +64,13 @@ class CoreTests(unittest.TestCase):
     def test_capacity_and_dedup(self):
         q = PriorityQueueManager()
         for i in range(56):
-            self.assertTrue(q.enqueue("P1", i, i))
-        self.assertTrue(q.enqueue("P1", 0, 0))
+            self.assertTrue(q.enqueue("P1", i, i)[1])
+        self.assertEqual(q.enqueue("P1", 0, 0), (True, None))
         for p in ("P1", "P2"):
-            self.assertFalse(q.enqueue(p, {}))
+            self.assertEqual(q.enqueue(p, {}), (False, None))
         for i in range(8):
-            self.assertTrue(q.enqueue("P0", i))
-        self.assertFalse(q.enqueue("P0", {}))
+            self.assertTrue(q.enqueue("P0", i)[1])
+        self.assertEqual(q.enqueue("P0", {}), (False, None))
         self.assertEqual(sum(q.dequeue() is not None for _ in range(65)), 64)
 
 
@@ -78,7 +80,8 @@ class HttpTests(unittest.TestCase):
         env = patch.dict(os.environ, AMBIENT_INTERNAL_SECRET=self.secret, VOICE_GATE_MODE="A")
         env.start()
         self.addCleanup(env.stop)
-        self.app = AmbientServer(("127.0.0.1", 0))
+        self.changes = []
+        self.app = AmbientServer(("127.0.0.1", 0), analysis_callback=self.changes.append)
         self.addCleanup(self.app.server_close)
         thread = Thread(target=self.app.serve_forever, args=(0.01,))
         thread.start()
@@ -91,7 +94,7 @@ class HttpTests(unittest.TestCase):
         headers.setdefault("X-Internal-Secret", self.secret)
         try:
             if data is None:
-                conn.request("GET", path)
+                conn.request("GET", path, headers={} if path == "/health" else headers)
             else:
                 conn.request("POST", "/internal/" + path, json.dumps(data), headers)
             response = conn.getresponse()
@@ -113,6 +116,149 @@ class HttpTests(unittest.TestCase):
             result = self.request(path, event(source_type="dm"), 400)
             self.assertEqual(result["error"], "DM_EXCLUDED_FROM_AI")
         self.assertEqual(self.app.store.get_l1("w"), [])
+
+    def test_deprecated_room_questions(self):
+        self.assertEqual(self.request("room-questions", {}, 404), {"error": "NOT_FOUND"})
+        self.request("events/chat", event(text="@puzzle 점심 메뉴"))
+        self.assertIsNone(self.pop())
+        self.assertFalse(self.changes)
+
+    def test_dm_excluded_from_all_memory_reads(self):
+        store = self.app.store
+        dm = event(source_type="dm", meeting_id="m")
+        with self.assertRaisesRegex(ValueError, "DM_EXCLUDED_FROM_AI"):
+            store.save_utterance(dm)
+        store.rows["w"] = {"1": dm}
+        self.assertEqual(store.get_l1("w"), [])
+        self.assertEqual(store.get_l2_originals("w", "m", 1, 1), [])
+        self.assertEqual(store.get_range_until("w", "m", 1), [])
+        self.assertEqual(store.search_l3("w", "점심", "v"), [])
+
+    def test_voice_version_and_translation(self):
+        path = "events/voice"
+        raw = event(meeting_id="m", source_version=2)
+        self.request(path, {k: v for k, v in raw.items() if k != "source_version"}, 400)
+        for v in (True, 0, 2**53):
+            self.request(path, dict(raw, source_version=v), 400)
+        patch_en = dict(raw, is_final=False, raw_text="", translated_text="lunch")
+        self.request(path, patch_en, 400)
+        self.request(path, dict(patch_en, target_lang="en_US"), 400)
+        self.request(path, dict(patch_en, target_lang="en"), 202)
+        self.assertFalse(self.app.store.get_l1("w"))
+        self.request(path, raw)
+        self.request(path, dict(raw, raw_text="conflict"), 409)
+        self.request(path, dict(patch_en, target_lang="fr", translated_text="déjeuner"))
+        self.request(path, dict(raw, source_version=1, raw_text="old", target_lang="en", translated_text="old"))
+        row, = self.app.store.get_l1("w")
+        self.assertEqual(row["source_version"], 2)
+        self.assertEqual(row["raw_text"], raw["raw_text"])
+        self.assertEqual(row["translations"], {"en": "lunch", "fr": "déjeuner"})
+        self.assertEqual(row["translated_text"], "déjeuner")
+
+    def test_revised_translation_before_original(self):
+        store = self.app.store
+        raw = event(meeting_id="m")
+        store.save_utterance(raw)
+        revised = dict(raw, source_version=2, raw_text="수정")
+        store.save_utterance(dict(revised, is_final=False, target_lang="en", translated_text="revision"))
+        self.assertEqual(store.get_l1("w")[0]["source_version"], 1)
+        store.save_utterance(revised)
+        row, = store.get_l1("w")
+        self.assertEqual(row["source_version"], 2)
+        self.assertEqual(row["translations"], {"en": "revision"})
+
+    def test_active_jobs(self):
+        path = "/internal/ai/active-jobs"
+        self.request(path, status=401, **{"X-Internal-Secret": "wrong"})
+        self.request(path, status=400)
+        self.request(path + "?workspace_id=%20", status=400)
+        path += "?workspace_id=w"
+        self.app.dispatch([event()])
+        self.app.dispatch([event(ws="other")])
+        for _ in range(2):
+            self.request("questions", dict(workspace_id="w", request_id="r", question="?"),
+                         **{"X-Viewer-Id": "v", "X-Acl-Version": "1"})
+        public, other, private = self.changes
+        self.assertEqual(private["viewer_id"], "v")
+        self.assertEqual(private["kind"], "qa")
+        self.assertEqual(self.request(path, status=200), [public])
+        self.assertEqual(self.request(path + "&viewer_id=u", status=200), [public])
+        visible = {k: v for k, v in private.items() if k != "viewer_id"}
+        self.assertEqual(self.request(path + "&viewer_id=v", status=200), [public, visible])
+        with patch("server.time.monotonic", return_value=float("inf")):
+            self.assertEqual(self.app.active_jobs("w", "v"), [])
+        self.assertEqual(self.request(path + "&viewer_id=v", status=200), [])
+
+    def test_coalesced_lifecycle(self):
+        from pc2_client import Pc2Client
+
+        self.app.pc2 = Pc2Client(base_url="")
+        for n in (1, 2):
+            self.request("events/chat", event(n, "회의"))
+        start, = self.changes
+        self.assertEqual((start["kind"], start["phase"], start["seq"]), ("approval_card", "started", 1))
+        self.assertEqual(self.app.active_jobs("w", None), [start])
+        self.assertTrue(self.app.process_one())
+        self.assertEqual(self.changes, [start, dict(start, phase="completed", seq=2)])
+        self.assertFalse(self.app.active_jobs("w", None))
+
+    def test_reconcile_lifecycle(self):
+        for n in range(1, 27):
+            self.app.store.save_utterance(event(n, meeting_id="m"))
+        data = dict(workspace_id="w", meeting_id="m", last_uttr_seq=26)
+        self.request("reconcile", data)
+        self.app.process_one()
+        self.request("reconcile", data)
+        start, = self.changes
+        self.assertEqual(start["kind"], "minutes")
+        self.app.process_one()
+        self.assertEqual(self.changes, [start, dict(start, phase="completed", seq=2)])
+        self.assertFalse(self.app.process_one())
+
+    def test_reconcile_failure_survives_busy_retry(self):
+        for n in range(1, 27):
+            self.app.store.save_utterance(event(n, meeting_id="m"))
+        for i in range(55):
+            self.app.queue.enqueue("P1", i)
+        data = dict(workspace_id="w", meeting_id="m", last_uttr_seq=26)
+        self.request("reconcile", data, 503)
+        for _ in range(55):
+            self.pop()
+        with patch.object(self.app.pc2, "handle", side_effect=TimeoutError()), self.assertLogs(level="ERROR"):
+            self.app.process_one()
+        self.request("reconcile", data)
+        start, = self.changes
+        self.app.process_one()
+        self.assertEqual(self.changes, [start, dict(start, phase="failed", seq=2)])
+
+    def test_pc2_empty_vs_invalid_json(self):
+        from pc2_client import Pc2Client
+
+        self.app.pc2 = Pc2Client(base_url="https://example.invalid", main_server_url="")
+        for content, phase in (("[]", "completed"), ("[", "failed")):
+            self.app.dispatch([event()])
+            response = {"choices": [{"message": {"content": content}}]}
+            with patch.object(self.app.pc2, "_request_json", return_value=response):
+                self.app.process_one()
+            self.assertEqual(self.changes[-1]["phase"], phase)
+
+    def test_push_error_and_callback_isolation(self):
+        from pc2_client import Pc2Client
+
+        client = Pc2Client(base_url="https://example.invalid", main_server_url="https://example.invalid")
+        self.app.pc2 = client
+        self.app.dispatch([event()])
+        with patch.object(client, "extract_p1", return_value=[{}]), \
+                patch.object(client, "_request_json", side_effect=[[], TimeoutError()]), \
+                self.assertLogs(level="ERROR"):
+            self.app.process_one()
+        self.assertEqual(self.changes[-1]["phase"], "failed")
+        self.app.analysis_callback = lambda event: 1 / 0
+        with self.assertLogs(level="WARNING"):
+            self.app.dispatch([event(2)])
+            with patch.object(client, "handle", return_value=0):
+                self.assertTrue(self.app.process_one())
+        self.assertFalse(self.app.active_jobs("w", None))
 
     def test_drop_and_final(self):
         post = "events/chat"
@@ -182,6 +328,18 @@ class HttpTests(unittest.TestCase):
             self.pop()
         self.request("events/chat", event(text="회의"))
         self.assertEqual(self.pop()["priority"], "P1")
+
+    def test_stale_voice_cannot_take_pending_retry(self):
+        raw = event(text="회의", meeting_id="m", source_version=2)
+        for i in range(56):
+            self.app.queue.enqueue("P1", i)
+        self.request("events/voice", raw, 503)
+        for _ in range(56):
+            self.pop()
+        self.request("events/voice", dict(raw, source_version=1))
+        self.assertIsNone(self.pop())
+        self.request("events/voice", raw)
+        self.assertEqual(self.pop()["payload"]["events"], [raw])
 
     def test_voice_and_reconcile(self):
         now = 0
@@ -422,13 +580,16 @@ class HttpTests(unittest.TestCase):
     def test_merge_partial_patches_in_sequence(self):
         from pc2_client import validate_candidates
 
-        events = [event(1, "내일 회의"), event(2, "13시")]
+        events = [event(1, "내일 회의", speaker_id="first"), event(2, "13시")]
+        item = dict(action_type="todo", source_ids=["2", "1"], evidence_quotes=["13시", "내일"])
+        self.assertEqual(validate_candidates([item], events[1:], events[:1])[0]["proposer_id"], "first")
         base = dict(action_type="create_event", merge_card_id="c1", expected_version=99)
         date = dict(base, source_ids=["1"], evidence_quotes=["내일"], proposal={"date": "2026-12-30"})
         hour = dict(base, source_ids=["2"], evidence_quotes=["13시"], proposal={"time": "13:00"})
         pending = [{"card_id": "c1", "version": 4}]
         cards = validate_candidates([hour, date, date], events, open_pending=pending)
         self.assertEqual(len(cards), 1)
+        self.assertEqual(cards[0]["proposer_id"], "first")
         self.assertEqual(cards[0]["expected_version"], 4)
         self.assertEqual(cards[0]["proposal"], {"date": "2026-12-30", "time": "13:00"})
         self.assertEqual(cards[0]["source_ids"], ["1", "2"])
@@ -450,6 +611,9 @@ class HttpTests(unittest.TestCase):
         self.request("events/chat", event(1, "내일 회의하자"))
         self.assertTrue(self.app.process_one())
         self.assertEqual(len(self.app.store.get_l1("w")), 1)
+
+        start, finish = self.changes
+        self.assertEqual(finish, dict(start, phase="failed", seq=2))
 
         # Unhashable action_type (e.g. list from LLM) must not raise TypeError
         ev = event(1, "내일 회의하자")
