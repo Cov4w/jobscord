@@ -199,7 +199,6 @@ builder.Services.AddHttpClient<IGitHubApiService, GitHubApiService>(client =>
 builder.Services.AddSingleton<IUserRepository, UserRepository>();
 builder.Services.AddSingleton<IWorkspaceRepository, WorkspaceRepository>();
 builder.Services.AddSingleton<IJoinRequestRepository, JoinRequestRepository>();
-builder.Services.AddSingleton<IContactRepository, ContactRepository>();
 builder.Services.AddSingleton<IAiCardRepository, AiCardRepository>();
 builder.Services.AddScoped<IAiCardExecutionService, AiCardExecutionService>();
 builder.Services.AddSingleton<IJwtTokenService, JwtTokenService>();

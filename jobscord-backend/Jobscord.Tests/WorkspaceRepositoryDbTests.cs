@@ -18,7 +18,6 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
     private readonly string database = "workspaces_test_" + Guid.NewGuid().ToString("N");
     private NpgsqlDataSource? source;
     private WorkspaceRepository repo = null!;
-    private ContactRepository contacts = null!;
 
     private const string BaseSchema = """
         CREATE TABLE users (
@@ -45,7 +44,6 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
         foreach (var file in Directory.GetFiles(SqlDir(), "*.sql").Order())
             await conn.ExecuteAsync(await File.ReadAllTextAsync(file));
         repo = new WorkspaceRepository(source);
-        contacts = new ContactRepository(source);
     }
 
     public async Task DisposeAsync()
@@ -85,12 +83,6 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
             new { workspaceId, userId });
     }
 
-    private async Task Befriend(Guid a, string bEmail, Guid b)
-    {
-        await contacts.SendRequestAsync(a, bEmail, null, default);
-        Assert.True(await contacts.AcceptRequestAsync(b, Assert.Single(await contacts.ReceivedAsync(b, default)).request_id, default));
-    }
-
     private async Task<string[]> Channels(Guid workspaceId)
     {
         await using var conn = await source!.OpenConnectionAsync();
@@ -122,25 +114,19 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
     private static JsonElement Json(IActionResult result) =>
         JsonSerializer.SerializeToElement(Assert.IsType<OkObjectResult>(result).Value, JsonSerializerOptions.Web);
 
-    // FN-002·FN-004: 만든 사람이 PM, 기본 채널 2개, 고른 상호 연락처에게만 초대가 간다
+    // FN-002·FN-004: 만든 사람이 PM, 기본 채널 2개가 생성된다
     [Fact]
-    public async Task CreateMakesPmChannelsAndContactInvites()
+    public async Task CreateMakesPmAndChannels()
     {
         if (Admin is null) return;
         var me = await User("me@x.com", "나");
-        var friend = await User("friend@x.com", "친구");
-        var stranger = await User("stranger@x.com", "모르는 사람");
-        await Befriend(me, "friend@x.com", friend);
 
-        var controller = new WorkspacesController(repo, null!, null!, contacts, null!) { ControllerContext = MeControllerTests.Context(me) };
-        var body = Json(await controller.Create(new("캡스톤", null, [friend, stranger, me, friend]), default));
+        var controller = new WorkspacesController(repo, null!, null!, null!) { ControllerContext = MeControllerTests.Context(me) };
+        var body = Json(await controller.Create(new("캡스톤", null), default));
         var id = body.GetProperty("id").GetGuid();
 
         Assert.Equal("pm", body.GetProperty("my_role").GetString());
-        Assert.Equal(stranger, Assert.Single(body.GetProperty("failed_invite_user_ids").EnumerateArray()).GetGuid());
         Assert.Equal(["CHAT", "VOICE"], await Channels(id));
-        Assert.Equal(id, Assert.Single(await contacts.InvitationsAsync(friend, default)).workspace_id);
-        Assert.Empty(await contacts.InvitationsAsync(stranger, default));
 
         var mine = Assert.Single(await repo.GetMineAsync(me));
         Assert.Equal(("pm", "active"), (mine.MyRole, mine.Status));

@@ -16,7 +16,7 @@ public class WorkspacesControllerTests
 
     public WorkspacesControllerTests()
     {
-        controller = new(repo, null!, null!, null!, null!) { ControllerContext = MeControllerTests.Context(repo.Members[0]) };
+        controller = new(repo, null!, null!, null!) { ControllerContext = MeControllerTests.Context(repo.Members[0]) };
     }
 
     [Fact]
