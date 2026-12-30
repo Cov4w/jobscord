@@ -15,7 +15,7 @@ public sealed class McpClientService(HttpClient http, IOptions<McpServerOptions>
         string? oauthAccessToken = null, CancellationToken ct = default)
     {
         if (request.ToolName is not ("calendar.create" or "calendar.update" or "calendar.delete"
-            or "docs.create" or "issues.create"))
+            or "issues.create"))
             throw new ArgumentException("TOOL_NOT_ALLOWED", nameof(request.ToolName));
 
         var url = new Uri(new Uri(options.Value.BaseUrl), "/mcp/execute");

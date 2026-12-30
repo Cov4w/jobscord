@@ -10,7 +10,7 @@ namespace MainServer.Services;
 
 public static class GoogleVaultAuthentication
 {
-    // Google 캘린더·문서 실행 권한 연결(금고). 로그인과 별개이며 로그인 쿠키를 다시 만들지 않는다.
+    // Google 캘린더 실행 권한 연결(금고). 로그인과 별개이며 로그인 쿠키를 다시 만들지 않는다.
     // 시작: POST /api/me/vault/google/connect (MeController). 사용자 Id는 보호된 state(link_user_id)로 넘어온다.
     // 인증 쿠키가 SameSite=Strict라 Google에서 돌아오는 콜백에는 쿠키가 없으므로 state의 사용자 Id를 쓴다.
     public static AuthenticationBuilder AddGoogleVault(this AuthenticationBuilder builder, GoogleOptions google) =>
@@ -73,11 +73,9 @@ public sealed class GoogleVaultService(HttpClient http, IUserRepository users, I
     public const string TokenEndpoint = "https://oauth2.googleapis.com/token";
     public const string RevokeEndpoint = "https://oauth2.googleapis.com/revoke";
 
-    // 일정 추가·수정·삭제와 Puzzle이 만든 문서만 다룬다 (calendar 전체·drive 전체 권한은 받지 않음)
     public static readonly string[] Scopes =
     [
         "https://www.googleapis.com/auth/calendar.events",
-        "https://www.googleapis.com/auth/drive.file",
     ];
 
     // Google 동의 화면에서 사용자가 일부 권한의 체크를 풀 수 있으므로 실제로 받은 권한을 확인한다.

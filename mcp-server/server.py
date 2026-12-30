@@ -6,7 +6,7 @@ import re
 from http.client import HTTPSConnection, HTTPException
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
-TOOLS = {"calendar.create", "calendar.update", "calendar.delete", "docs.create", "issues.create"}
+TOOLS = {"calendar.create", "calendar.update", "calendar.delete", "issues.create"}
 # shortcut: in-memory idempotency store, replace with PostgreSQL unique table in WBS 6.5
 store = {}
 

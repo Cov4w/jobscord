@@ -48,8 +48,6 @@ public record CardView(string kind, string title, string? summary, JsonElement f
             "github_issue" => [new("github", "personal", null)],
             "todo" when ReadString(form, "target") == "github" || !string.IsNullOrWhiteSpace(ReadScalar(form, "repository_id")) =>
                 [new("internal", "workspace", true), new("github", "personal", null)],
-            "minutes" or "resource" or "summary" when ReadString(form, "destination") == "google_docs" || ReadString(form, "target") == "google_docs" =>
-                [new("internal", "workspace", true), new("google_docs", "personal", null)],
             _ => [new("internal", "workspace", true)]
         };
         return new(kind, title, card.rationale, form, source, targets, [], []);

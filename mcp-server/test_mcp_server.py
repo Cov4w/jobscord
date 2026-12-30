@@ -62,11 +62,12 @@ class McpTests(unittest.TestCase):
         self.assertEqual(self.call()[0], 400)
 
     def test_denied(self):
-        self.data["tool_name"] = "github.update_issue"
-        self.assertEqual(self.call(), (400, {"error": "TOOL_NOT_ALLOWED"}))
+        for tool in ("github.update_issue", "docs.create"):
+            self.data["tool_name"] = tool
+            self.assertEqual(self.call(), (400, {"error": "TOOL_NOT_ALLOWED"}))
 
     def test_mock(self):
-        for tool in ("calendar.create", "calendar.update", "calendar.delete", "docs.create", "issues.create"):
+        for tool in ("calendar.create", "calendar.update", "calendar.delete", "issues.create"):
             self.data.update(tool_name=tool, idempotency_key=tool)
             status, body = self.call()
             self.assertEqual(status, 200)

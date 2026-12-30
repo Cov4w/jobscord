@@ -30,7 +30,6 @@ public class McpClientServiceTests
     [InlineData("calendar.create")]
     [InlineData("calendar.update")]
     [InlineData("calendar.delete")]
-    [InlineData("docs.create")]
     [InlineData("issues.create")]
     public async Task SendsOnlyContractFields(string tool)
     {
@@ -59,6 +58,7 @@ public class McpClientServiceTests
     }
 
     [Theory]
+    [InlineData("docs.create")]
     [InlineData("github.update_issue")]
     [InlineData("google_docs.append_summary")]
     public async Task RejectsBeforeSending(string tool)

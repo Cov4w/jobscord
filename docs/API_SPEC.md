@@ -493,7 +493,7 @@ QA 결과 예시
 
 Puzzle 승인 UI → MainServer 권한·버전·잠금 검사 → §3 최종 승인·outbox 커밋 → Docker MCP Server → 공급자 순이다. MainServer만 MCP Client다. 금고의 실행 계정별 oauth_scope_ref를 전달하고 Docker MCP Server가 요청 단위로 최소 OAuth scope를 주입한다. 토큰은 UI·LLM·로그에 노출하지 않는다.
 
-외부 OAuth·MCP 연동 대상은 Google Calendar와 GitHub뿐이다. [제외] Google Docs OAuth 권한과 어댑터(현행 MainServer는 `docs.create` 허용 / 전환 예정 목록에서 제거).
+외부 OAuth·MCP 연동 대상은 Google Calendar와 GitHub뿐이다. MainServer와 MCP 서버는 `docs.create`를 허용하지 않는다.
 
 표의 도구명은 어댑터 이름이다. 네트워크의 tool_name은 동결본 §3 논리명만 허용한다. 별도 폼의 검증된 arguments만 사용한다. 미허용 어댑터는 스키마만 정의하며 실행 요청은 거부한다.
 

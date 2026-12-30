@@ -41,9 +41,16 @@ public class AiCardExecutionServiceTests
     [InlineData("decision")]
     [InlineData("summary")]
     [InlineData("todo")]
-    public async Task InternalOnly(string action)
+    [InlineData("summary", "target")]
+    [InlineData("summary", "destination")]
+    [InlineData("minutes", "target")]
+    [InlineData("resource", "destination")]
+    public async Task InternalOnly(string action, string? key = null)
     {
-        repo.Card = repo.Card with { action_type = action };
+        var proposal = key is null ? repo.Card.proposal
+            : JsonSerializer.SerializeToElement(new Dictionary<string, string> { [key] = "google_docs" });
+        repo.Card = repo.Card with { action_type = action, proposal = proposal };
+        Assert.Equal("internal", Assert.Single(CardView.From(repo.Card).targets).service);
         Assert.Equal("executed", (await Execute()).Card.status);
         Assert.Null(repo.Job);
         Assert.Equal(0, mcp.Calls);
@@ -93,8 +100,6 @@ public class AiCardExecutionServiceTests
     [InlineData("todo", "target", "github", "issues.create", "github", "todo")]
     [InlineData("todo", "repository_id", "owner/repo", "issues.create", "github", "todo")]
     [InlineData("github_issue", "title", "Bug", "issues.create", "github", "github_issue")]
-    [InlineData("summary", "target", "google_docs", "docs.create", "google_docs", "resource")]
-    [InlineData("summary", "destination", "google_docs", "docs.create", "google_docs", "resource")]
     [InlineData("update_event", "operation", "delete", "calendar.delete", "google_calendar", "event_cancel")]
     [InlineData("update_event", "operation", "cancel", "calendar.delete", "google_calendar", "event_cancel")]
     [InlineData("update_event", "operation", "edit", "calendar.update", "google_calendar", "event_update")]
