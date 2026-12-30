@@ -32,6 +32,7 @@ services:
       McpServer__BaseUrl: ${McpServer__BaseUrl:-http://mcp_server:8090}
       McpServer__InternalSecret: ${MCP_INTERNAL_SECRET:-dev-mcp-secret-change-me}
       McpServer__ExecutionMode: ${MCP_EXECUTION_MODE:-mock}
+      AmbientServer__BaseUrl: http://ambient_service:8091
       AmbientServer__InternalSecret: ${AMBIENT_INTERNAL_SECRET:-}
     ports:
       - "5088:8080"
@@ -64,6 +65,7 @@ services:
       PC2_LLM_API_KEY: ${PC2_LLM_API_KEY:-}
       PC2_TIMEOUT_SECONDS: ${PC2_TIMEOUT_SECONDS:-45}
       PC2_REASONING_EFFORT: ${PC2_REASONING_EFFORT:-low}
+      ANALYSIS_CALLBACK_URL: http://rtc_server:8080/internal/events/analysis-changed
       MAIN_SERVER_URL: http://main_server:8080
 
   rtc_server:
