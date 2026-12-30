@@ -12,7 +12,7 @@ Phase 2 · WBS 2.6 동결본에 요구사항 정의서·기능 명세서 v1.6.1�
 
 - 음성 1.5안에서 PC1은 STT 원문과 비동기 번역 패치를 RtcServer로 보낸다. RtcServer가 UPSERT 커밋 후 SignalR로 전파하고 AI 처리를 비동기로 요청한다.
 - 로컬 PC2는 Stateless 추론과 제안만 수행한다. DB 쓰기, 직접 MCP 호출, 외부 LLM API 자동 폴백을 금지한다.
-- Puzzle 승인 UI → .NET MainServer(유일한 MCP Client, 권한·버전·잠금 검사) → Docker MCP Server(OAuth 스코프 주입) → Google/GitHub 순으로 멱등 실행한다. 결과는 SignalR로 UI에 회신한다.
+- Puzzle 승인 UI → .NET MainServer(유일한 MCP Client, 권한·버전·잠금 검사) → Docker MCP Server(OAuth 스코프 주입) → Google Calendar/GitHub 순으로 멱등 실행한다. 결과는 SignalR로 UI에 회신한다.
 
 [v1.6.0 구현 예정] 명시적 L1~L3 질의는 오버레이 AI 창 ‘AI 물어보기’ 탭(FN-022, WBS 7.5)에서만 M5를 우회해 P0로 직행한다. P0와 ACL 백엔드가 준비될 때까지 진입을 막는다.
 
@@ -142,11 +142,11 @@ answer_stream은 순서대로 이어 붙이는 문자열 조각 배열이다. �
 
 UI는 1차에 card_id, expected_version, 선택과 편집값을 보낸다. 2차는 `POST /api/workspaces/{workspaceId}/ai-cards/{cardId}/consent`에 `{decision: "agree" | "reject", version}`을 보내고 ApprovalCardConsentRequested·ApprovalCardConsentUpdated로 갱신한다. 충돌은 409와 최신본 재조회, 동일 요청 재시도는 기존 결과 반환이다. 최종 승인 버전이 MCP expected_version이다.
 
-executed는 즉시 오버레이와 재접속 기본 목록에서 제거하고 `approval_cards`·`activity_logs`에 보존한다. 이력 또는 `includeExecuted=true`로 조회한다. failed는 재시도용으로, unknown_result는 “외부 결과 확인 필요 (자동 재전송 차단)”으로 계속 표시한다.
+executed는 즉시 오버레이와 재접속 기본 목록에서 제거하고 `approval_cards`·`activity_logs`에 보존한다. 결과는 해당 탭에서 확인한다([UI 설계서](UI_SPEC.md), FN-021). failed는 재시도용으로, unknown_result는 “외부 결과 확인 필요 (자동 재전송 차단)”으로 계속 표시한다.
 
-[v1.6.0 구현 예정] FN-047 필수 · API 명세 §3의 알림 목록·읽음·전체 읽음과 설정 조회·부분 변경을 따른다. notifications는 (user_id, dedup_key)로 중복을 막는다. user_notification_settings의 전체 OFF와 chat_dm, approval_consent, meeting, schedule_deadline, todo 설정 및 활성 멤버십을 NotificationCreated 발송 직전 재검사한다. 일정·Todo 수정·삭제 시 예약 알림을 취소한다. 알림 OFF도 전원 동의 요건을 면제하지 않는다.
+[v1.6.0 구현 예정] FN-047 필수 · API 명세 §3의 알림 목록·읽음·전체 읽음과 설정 조회·부분 변경을 따른다. notifications는 (user_id, dedup_key)로 중복을 막는다. user_notification_settings의 전체 OFF와 chat_dm, approval_consent, meeting, schedule_deadline, todo 설정 및 활성 멤버십을 NotificationCreated 발송 직전 재검사한다. 일정·Todo 수정·삭제 시 예약 알림을 취소한다. 시스템 필수 알림 `PmChanged`는 설정과 무관하게 전원에게 전달한다([API 명세](API_SPEC.md), FN-003). 알림 OFF도 전원 동의 요건을 면제하지 않는다.
 
-tool_name은 §3 허용 목록에서 서버가 선택한다. arguments는 승인된 폼의 도구별 객체다. 일정은 제목·시작·종료(종일은 날짜), 변경은 대상 ID와 변경분, 취소는 대상 ID, 문서는 제목·본문, 이슈는 저장소 ID·제목·본문을 검증한다. oauth_scope_ref는 실행 계정별 최소 권한 참조다. 토큰을 모델이나 UI에 전달하지 않는다.
+tool_name은 §3 허용 목록에서 서버가 선택한다. arguments는 승인된 폼의 도구별 객체다. 일정은 제목·시작·종료(종일은 날짜), 변경은 대상 ID와 변경분, 취소는 대상 ID, 이슈는 저장소 ID·제목·본문을 검증한다. oauth_scope_ref는 실행 계정별 최소 권한 참조다. 토큰을 모델이나 UI에 전달하지 않는다.
 
 작업 키별 유일 제약과 잠금으로 동일 요청을 한 번 처리한다. 같은 키의 다른 내용은 거부한다. 응답 유실 시 외부 생성 결과를 대조하기 전 재생성하지 않는다. 일정은 내부 DB 선저장 후 동기화하며 실패 시 DB 유지·같은 키로 재시도한다. 외부 전용 작업 미연동·권한 만료 시 승인 차단과 설정 링크를 제공한다(FN-020).
 
@@ -168,9 +168,9 @@ tool_name은 §3 허용 목록에서 서버가 선택한다. arguments는 승인
 |10|일정 합의|decision|카드|Draft|없음, 결정 기록|
 |11|역할 합의|decision|카드|Draft|없음, 결정 기록|
 |12|정책 합의|decision|카드|Draft|없음, 결정 기록|
-|13|회의록|summary|카드|Draft|Google docs.create 또는 내부 자료실|
+|13|회의록|summary|해당 없음|Draft|PM 최종 승인 시 MainServer가 HTML로 저장(FN-013), MCP 호출 없음|
 |14|이슈 생성|todo|이슈 카드|Draft|GitHub issues.create|
-|15|공유 자료|summary|자료 카드|Draft|내부 자료실, 문서 선택 시 docs.create|
+|15|공유 자료|summary|자료 카드|Draft|채팅 대화 요약 문서(`CHAT_SUMMARY`) 생성·자료실 등록은 2/5 기능 동결 이후로 연기(FN-010·033). MCP 호출 없음|
 |16|구어체 오탐 정정|fp_fix|배지 해제|Draft·미리보기 철회|없음|
 
 세부 동작은 검토 폼에서 명시적으로 선택한다. update_event만으로 삭제를 추론하지 않는다. 일정 합의 기록과 실제 일정 변경은 각각 검토한다. 완료는 AI가 먼저 판단하고 PM이 최종 승인한다. GitHub 커밋·PR, 완료 언급, 담당자의 완료 표시와 결과 파일이 모두 같은 승인 대기로 간다(FN-030).
@@ -214,7 +214,7 @@ Ambient가 로컬 PC2 단일 GPU 앞에서 우선순위별 FIFO를 관리한다.
 
 P0 > P1 > P2 순이다. P2 Aging은 15초 대기마다 가장 오래된 보정 청크 하나에 다음 실행 슬롯을 보장하고 이후 정상 순서로 복귀한다. 유휴 요약은 경합 시 연기한다. 대기 1초 초과 시 Puzzle UI에 대기 상태를 표시한다. SLA 초과는 별도 기록하고 진행 상황을 갱신한다.
 
-[구현 완료] 서버의 AnalysisChanged 전송과 active-jobs 조회를 지원한다. UI 표시 연동은 진행 중이다. 확장 오버레이 AI 창은 `AnalysisChanged(job_id, workspace_id, kind, phase, seq)`에서 작업별 최신 seq만 반영한다. kind는 minutes, approval_card, qa이며 started에서 “작업중이에요”와 퍼즐 조립 애니메이션을 표시한다. completed·failed는 해당 작업을 제거하고 남은 작업이 없거나 연결이 끊기면 표시를 지운다. 재접속·TTL 만료 시 `GET /api/workspaces/{workspaceId}/ai/active-jobs`로 권한 있는 진행 작업만 복구한다. QA는 질문자에게만 보인다.
+[구현 완료] 서버의 AnalysisChanged 전송과 active-jobs 조회를 지원한다. UI 표시 연동은 진행 중이다. 확장 오버레이 AI 창은 `AnalysisChanged({job_id, workspace_id, kind, phase, seq})`의 단일 JSON 객체에서 작업별 최신 seq만 반영한다. kind는 minutes, approval_card, qa이며 started에서 “작업중이에요”와 퍼즐 조립 애니메이션을 표시한다. completed·failed는 해당 작업을 제거하고 남은 작업이 없거나 연결이 끊기면 표시를 지운다. 재접속·TTL 만료 시 `GET /api/workspaces/{workspaceId}/ai/active-jobs`로 권한 있는 진행 작업만 복구한다. QA는 질문자에게만 보인다.
 
 Backpressure 기본 상한은 대기 64건(마지막 8건은 P0 전용)이다. 동일 작업은 병합하고 초과 P1·보정은 DB 작업 기록에서 용량 회복 후 재개한다. 초과 P0는 혼잡 안내와 재시도 선택을 반환한다. PC2 장애 시 실패 안내를 표시하고 외부 전송 없이 채팅·회의·전사 저장·CPU 감지를 독립 유지한다(NFR-13). 복구 시 미확정 최신 버전만 재개한다.
 
