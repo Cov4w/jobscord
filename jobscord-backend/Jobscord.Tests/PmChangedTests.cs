@@ -32,7 +32,7 @@ public sealed class PmChangedTests
         context.HttpContext.Features.Set<IHttpResponseFeature>(response);
         var events = new Publisher();
         var repo = new WorkspacesControllerTests.Workspaces { Members = [pm, member], Completed = error == "WORKSPACE_COMPLETED" };
-        return (new(repo, null!, null!, null!, events) { ControllerContext = context }, events, response);
+        return (new(repo, null!, null!, events) { ControllerContext = context }, events, response);
     }
 
     [Fact]

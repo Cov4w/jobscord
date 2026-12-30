@@ -55,6 +55,7 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
         Assert.Contains("006_erd_v1_5_6_tables.sql", firstRun);
         Assert.Contains("008_drop_unused_duplicate_columns.sql", firstRun);
         Assert.Contains("009_v1_6_0_schema.sql", firstRun);
+        Assert.Contains("010_cleanup_and_9_decisions.sql", firstRun);
 
         var secondRun = await SqlMigrationRunner.ApplyAsync(source!, sqlDirectory: sqlDir);
         Assert.Empty(secondRun);
@@ -63,7 +64,7 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
         var tables = (await conn.QueryAsync<string>(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public';")).ToHashSet();
 
-        // ERD v1.6.0 신설 테이블(4개 + ml_gold_labels) + 기존 테이블(폐기 5테이블은 010에서 DROP 예정)
+        // ERD v1.6.0 핵심 27개 + 보조 3개(api_mutations, workspace_invite_reissue_requests, ml_gold_labels) + schema_migrations = 31개
         Assert.Contains("users", tables);
         Assert.Contains("workspaces", tables);
         Assert.Contains("workspace_members", tables);
@@ -80,7 +81,12 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
         Assert.Contains("documents", tables);
         Assert.Contains("shared_files", tables);
         Assert.Contains("schema_migrations", tables);
-        Assert.True(tables.Count >= 36, $"Expected at least 36 tables, got {tables.Count}");
+        Assert.DoesNotContain("contact_requests", tables);
+        Assert.DoesNotContain("contacts", tables);
+        Assert.DoesNotContain("user_blocks", tables);
+        Assert.DoesNotContain("workspace_contact_invitations", tables);
+        Assert.DoesNotContain("portfolios", tables);
+        Assert.True(tables.Count >= 31, $"Expected at least 31 tables, got {tables.Count}");
 
         var columns = (await conn.QueryAsync<string>("""
             SELECT table_name || '.' || column_name
@@ -89,23 +95,26 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
             """)).ToHashSet();
 
         string[] removed = [
-            "users.preferred_lang", "users.status", "workspace_invites.status",
+            "users.preferred_lang", "users.status", "users.bio", "users.skills",
+            "workspace_invites.status",
             "workspace_join_requests.invitation_id", "workspace_join_requests.status", "workspace_join_requests.decided_at",
             "approval_cards.card_type", "approval_cards.payload", "approval_cards.source_message_id", "approval_cards.source_meeting_id",
-            "external_sync_jobs.provider", "external_sync_jobs.action"
+            "external_sync_jobs.provider", "external_sync_jobs.action",
+            "documents.google_docs_url", "ai_queries.channel_id"
         ];
         string[] retained = [
-            "users.language", "users.deleted_at", "workspace_invites.cancelled_at", "workspace_invites.expires_at",
+            "users.language", "users.deleted_at",
+            "workspace_invites.cancelled_at", "workspace_invites.expires_at", "workspace_invites.used_at",
             "workspace_join_requests.invite_id", "workspace_join_requests.approved_at", "workspace_join_requests.rejected_at",
             "approval_cards.action_type", "approval_cards.form_json", "approval_cards.source_ids",
             "approval_cards.status", "approval_cards.execution_status", "external_sync_jobs.tool_name", "external_sync_jobs.status",
             "workspace_members.is_pm", "workspace_members.role", "workspaces.archived_at", "workspaces.status",
-            "workspaces.completed_at", "contact_requests.recipient_email", "contact_requests.recipient_id",
+            "workspaces.completed_at",
             "shared_files.deleted_at", "workspace_messages.file_id", "meeting_utterances.source_version",
             "approval_cards.proposer_id", "approval_cards.consent_round",
             "meeting_guest_invites.token_hash", "notifications.dedup_key",
             "user_notification_settings.approval_consent", "approval_card_consents.decision",
-            "ml_gold_labels.user_decision"
+            "ml_gold_labels.user_decision", "documents.content_format"
         ];
         Assert.All(removed, column => Assert.DoesNotContain(column, columns));
         Assert.All(retained, column => Assert.Contains(column, columns));

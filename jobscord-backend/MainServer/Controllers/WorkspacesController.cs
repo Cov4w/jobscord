@@ -15,20 +15,17 @@ public sealed class WorkspacesController(
     IWorkspaceRepository workspaces,
     IWorkspaceMembershipRepository membership,
     IHostEnvironment environment,
-    IContactRepository contacts,
     IRtcEventPublisher rtcEvents) : ControllerBase
 {
     private const int MaxWorkspaceNameLength = 50;
     private const int MaxRepositoryUrlLength = 500;
-    private const int MaxCreateInvites = 50;
 
     // 내가 속한 워크스페이스 목록 (완료한 워크스페이스 포함, my_role·status)
     [HttpGet]
     public async Task<IActionResult> GetMine(CancellationToken ct) =>
         Ok(await workspaces.GetMineAsync(User.GetRequiredUserId(), ct));
 
-    // 워크스페이스 생성 (FN-002·FN-004): 만든 사람이 PM, 기본 채널 생성,
-    // 고른 상호 연락처에게 초대 발송. 초대가 일부 실패해도 생성은 유지하고 실패한 사람을 알려준다.
+    // 워크스페이스 생성 (FN-002·FN-004): 만든 사람이 PM, 기본 채널 생성
     [HttpPost]
     public async Task<IActionResult> Create(CreateWorkspaceRequest req, CancellationToken ct)
     {
@@ -40,20 +37,12 @@ public sealed class WorkspacesController(
             return BadRequest(new { message = error });
 
         var me = User.GetRequiredUserId();
-        var invitees = (req.InviteUserIds ?? []).Where(id => id != me).Distinct().ToArray();
-        if (invitees.Length > MaxCreateInvites)
-            return BadRequest(new { message = $"한 번에 {MaxCreateInvites}명까지 초대할 수 있습니다." });
-
         var ws = await workspaces.CreateAsync(me, name, repositoryUrl, ct);
-        var failed = new List<Guid>();
-        foreach (var id in invitees)
-            if ((await contacts.InviteAsync(ws.Id, me, id, ct)).Result != InviteContactResult.Created)
-                failed.Add(id);
 
         return Ok(new
         {
             ws.Id, ws.Name, ws.OwnerId, ws.CreatedAt, ws.RepositoryUrl,
-            my_role = "pm", status = "active", failed_invite_user_ids = failed,
+            my_role = "pm", status = "active",
         });
     }
 
