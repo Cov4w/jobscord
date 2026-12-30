@@ -16,6 +16,7 @@ const PuzzleCards = (() => {
     meeting_reservation: ["회의 예약", "mic"], todo: ["할 일", "check"], decision: ["결정", "checkc"],
     minutes: ["회의록", "doc"], resource: ["공유 자료", "folder"], github_issue: ["GitHub 이슈", "code"],
   };
+  const CLOSED = ["executed", "rejected", "expired"];
   const EVENT = ["event_create", "event_update", "meeting_reservation"];
   const FIELD = {
     title: "제목", content: "결정 내용", reason: "이유", start: "시작", end: "종료", all_day: "종일", scope: "구분",
@@ -29,10 +30,9 @@ const PuzzleCards = (() => {
   };
   const CHOICES = {
     scope: [["team", "팀 일정"], ["personal", "개인 일정"]],
-    destination: [["internal", "자료실"], ["google_docs", "Google Docs"]],
+    destination: [["internal", "자료실"]],
   };
-  const SERVICE = { internal: "Puzzle", google_calendar: "Google Calendar", google_docs: "Google Docs", github: "GitHub" };
-  const RESULT = { todo: ["goals", "할 일 보기"], decision: ["library", "자료실에서 보기"], minutes: ["library", "자료실에서 보기"], resource: ["library", "자료실에서 보기"] };
+  const SERVICE = { internal: "Puzzle", google_calendar: "Google Calendar", github: "GitHub" };
 
   // ── 날짜 (비표준 문자열에도 RangeError 없이 안전하게 폴백) ──
   const pad = (n) => String(n).padStart(2, "0");
@@ -56,6 +56,8 @@ const PuzzleCards = (() => {
   }
 
   const failed = (c) => c.status === "approved" && c.execution_status === "failed";
+  // 외부 서비스에서 실행됐는지 알 수 없는 카드. 중복 실행을 막으려고 서버가 다시 시도를 받지 않는다.
+  const unknown = (c) => c.status === "approved" && c.execution_status === "unknown_result";
   const waiting = (c) => c.status === "pending" || failed(c);
   const titleOf = (c) => c.view.form?.title || c.view.form?.content || c.view.title;
   // 연결이 끊긴 외부 서비스. 캘린더는 나중에 동기화할 수 있어 승인을 막지 않는다.
@@ -149,11 +151,11 @@ const PuzzleCards = (() => {
 
     // ── 그리기 ──
     function pill(c) {
-      const [cls, text] = (failed(c) ? ["no", "실행 실패"] : {
-        draft: ["", "초안"], reconciling: ["", "정리 중"], pending: ["wt", "승인 대기"],
+      const [cls, text] = (failed(c) ? ["no", "실행 실패"] : unknown(c) ? ["wt", "외부 결과 확인 필요"] : {
+        draft: ["", "초안"], reconciling: ["", "정리 중"], pending: ["wt", "승인 대기"], awaiting_consent: ["wt", "동의 대기"],
         approved: ["co", "승인됨 · 실행 중"], executed: ["ok", "실행 완료"], rejected: ["", "반려됨"],
       }[c.status]) || ["", c.status || "대기"];
-      const spin = c.status === "approved" && !failed(c) ? `<span class="spin" style="width:11px;height:11px"></span>` : "";
+      const spin = c.status === "approved" && !failed(c) && !unknown(c) ? `<span class="spin" style="width:11px;height:11px"></span>` : "";
       return `<span class="pill ${cls}">${spin}${text}</span>`;
     }
 
@@ -211,12 +213,8 @@ const PuzzleCards = (() => {
       const to = v.targets.map((t) => (SERVICE[t.service] || esc(t.service)) + (t.service === "internal" ? "" : ` (${t.account === "workspace" ? "팀 계정" : "내 계정"}${t.connected === false ? ", 연결 안 됨" : ""})`)).join(", ");
       h += `<dl><dt>원문</dt><dd>${(c.evidence_quotes || []).map((q) => `${who}“${esc(q)}”`).join("<br>")}</dd>${c.rationale ? `<dt>판단 이유</dt><dd>${esc(c.rationale)}</dd>` : ""}<dt>저장할 곳</dt><dd>${to}</dd></dl>`;
 
-      if (c.status === "executed") {
-        const r = EVENT.includes(v.kind) || v.kind === "event_cancel" ? ["calendar", "일정표에서 보기"] : RESULT[v.kind];
-        const later = v.targets.some((t) => t.service === "google_calendar" && t.connected === false);
-        return h + `${later ? `<p class="wh" style="margin-top:8px">일정표에 저장했습니다. 캘린더는 연결한 뒤 동기화됩니다.</p>` : ""}${r ? `<div class="acts"><a class="btn tx" href="#${r[0]}">${r[1]}</a></div>` : ""}</article>`;
-      }
       if (failed(c)) return h + `<p class="err" style="margin-top:8px">저장하지 못한 곳이 있습니다. 다시 시도하면 실패한 곳에만 저장합니다.</p>${err}<div class="acts"><button class="btn sm" data-c="retry" ${off}>다시 시도</button></div></article>`;
+      if (unknown(c)) return h + `<div class="note w" style="margin-top:10px"><span class="t">외부 결과 확인 필요 (자동 재전송 차단). 연결한 서비스에서 저장됐는지 확인해 주세요.</span></div></article>`;
       if (!open) return h + err + "</article>";
       if (u.confirm) return h + `<div class="note e" style="margin-top:10px"><span class="t">이 일정을 취소할까요? 모든 팀원의 일정표에서 사라집니다.</span></div>${err}<div class="acts"><button class="btn rd sm" data-c="approve" ${off}>일정 취소하기</button><button class="btn gh sm" data-c="confirm-x" ${off}>돌아가기</button></div></article>`;
 
@@ -230,8 +228,8 @@ const PuzzleCards = (() => {
       const active = !focus && root.contains(document.activeElement) ? document.activeElement.id : "";
       const box = (t, d, b = "") => `<div class="empty"><h3>${t}</h3><p>${d}</p>${b}</div>`;
       const old = remember(root);
-      // 반려된 카드는 숨긴다. 단, 저장하지 못한 내 수정이 있으면 확인할 때까지 남긴다.
-      const list = cards.filter((c) => c.status !== "draft" && (c.status !== "rejected" || uiOf(c.card_id).conflict));
+      // 실행이 끝났거나 반려·만료된 카드는 바로 뺀다(FN-019). 단, 저장하지 못한 내 수정이 있으면 확인할 때까지 남긴다.
+      const list = cards.filter((c) => c.status !== "draft" && (!CLOSED.includes(c.status) || uiOf(c.card_id).conflict));
       const groups = new Map();
       // 실행에 실패한 카드가 있는 묶음을 맨 위에 둔다.
       for (const c of [...list].sort((a, b) => failed(b) - failed(a))) {
@@ -259,8 +257,14 @@ const PuzzleCards = (() => {
     function put(card) {
       const i = cards.findIndex((c) => c.card_id === card.card_id);
       if (i < 0) cards.unshift(card);
-      else if (card.version >= cards[i].version) cards[i] = card;
+      else if (card.version >= cards[i].version) {
+        // 저장 중이던 카드가 끝나면 목록에서 사라지므로 결과를 알려 준다.
+        if (cards[i].status === "approved" && card.status === "executed") toast(savedText(card));
+        cards[i] = card;
+      }
     }
+
+    const savedText = (c) => `저장했습니다: ${titleOf(c)}` + (c.view.targets.some((x) => x.service === "google_calendar" && x.connected === false) ? " (캘린더는 연결한 뒤 동기화됩니다)" : "");
 
     async function load() {
       phase = "loading";
@@ -318,7 +322,7 @@ const PuzzleCards = (() => {
         const res = await client.approve(id, c.version);
         put({ ...res.card, event_id: res.event_id });
         u.confirm = false;
-        toast("승인했습니다. 저장하고 있습니다.");
+        toast(res.card.status === "executed" ? savedText(res.card) : "승인했습니다. 저장하고 있습니다.");
       }),
       reject: (id) => run(id, async (c) => { put(await client.reject(id, c.version)); toast("제안을 반려했습니다."); }),
       correct: (id) => run(id, async (c) => { put(await client.correct(id, c.version)); toast("잡담으로 정정했습니다. AI가 다음 판단에 참고합니다."); }),
@@ -372,7 +376,12 @@ const PuzzleCards = (() => {
     return {
       reload: load,
       update(card) { put(card); render(); }, // 실시간으로 바뀐 카드
-      sync(list) { [...list].reverse().forEach(put); render(); }, // 서버 목록 전체를 받아 한 번만 그린다
+      sync(list) { // 서버 목록 전체를 받아 한 번만 그린다. 목록에서 빠진 카드도 뺀다.
+        const ids = new Set(list.map((c) => c.card_id));
+        cards = cards.filter((c) => ids.has(c.card_id) || uiOf(c.card_id).draft || uiOf(c.card_id).conflict);
+        [...list].reverse().forEach(put);
+        render();
+      },
       enter() { enter(parts(root)); }, // 닫았던 창을 다시 열 때
       destroy() { gone = true; on.forEach(([n, f]) => root.removeEventListener(n, f)); root.innerHTML = ""; },
     };
