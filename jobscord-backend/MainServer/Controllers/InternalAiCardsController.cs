@@ -17,7 +17,9 @@ public record InternalCardCandidate(
     JsonElement evidence_quotes,
     string idempotency_key,
     Guid? merge_card_id = null,
-    int? expected_version = null);
+    int? expected_version = null,
+    string? proposer_id = null,
+    Guid? meeting_id = null);
 
 public record InternalCardBatch(Guid workspace_id, IReadOnlyList<InternalCardCandidate> cards);
 
@@ -87,12 +89,26 @@ public sealed class InternalAiCardsController(
         var mergedCount = 0;
 
         const string insertSql = """
+            WITH active_members AS NOT MATERIALIZED (
+                SELECT wm.user_id, wm.role
+                FROM workspace_members wm
+                JOIN users u ON u.id = wm.user_id
+                WHERE wm.workspace_id = @workspaceId AND u.deleted_at IS NULL
+            )
             INSERT INTO approval_cards (
                 workspace_id, source_type, source_ids, action_type, status,
-                assignee_id, rationale, evidence_quotes, form_json, idempotency_key)
+                assignee_id, rationale, evidence_quotes, form_json, idempotency_key, proposer_id)
             VALUES (
                 @workspaceId, @sourceType, @sourceIds::jsonb, @actionType, 'pending',
-                @assigneeId, @rationale, @evidenceQuotes::jsonb, @formJson::jsonb, @idempotencyKey)
+                @assigneeId, @rationale, @evidenceQuotes::jsonb, @formJson::jsonb, @idempotencyKey,
+                COALESCE(
+                    (SELECT user_id FROM active_members WHERE user_id = @proposerId),
+                    (SELECT m.started_by FROM meetings m
+                     JOIN active_members a ON a.user_id = m.started_by
+                     WHERE m.workspace_id = @workspaceId AND @sourceType = 'voice'
+                       AND m.id = COALESCE(@meetingId,
+                           (SELECT meeting_id FROM meeting_utterances WHERE id = @utteranceId))),
+                    (SELECT user_id FROM active_members WHERE role = 'PM')))
             ON CONFLICT (idempotency_key) DO NOTHING
             RETURNING id
             """;
@@ -166,6 +182,20 @@ public sealed class InternalAiCardsController(
                 continue;
             }
 
+            Guid? proposerId = Guid.TryParse(card.proposer_id, out var speaker) && speaker != Guid.Empty
+                ? speaker : null;
+            Guid? utteranceId = null;
+            if (card.source_type == "voice" && card.meeting_id is null)
+            {
+                foreach (var item in card.source_ids.EnumerateArray())
+                {
+                    if (item.ValueKind != JsonValueKind.String || !Guid.TryParse(item.GetString(), out var idValue)
+                        || idValue == Guid.Empty) continue;
+                    utteranceId = idValue;
+                    break;
+                }
+            }
+
             var cardId = await conn.ExecuteScalarAsync<Guid?>(new CommandDefinition(insertSql, new
             {
                 workspaceId = batch.workspace_id,
@@ -176,7 +206,10 @@ public sealed class InternalAiCardsController(
                 rationale = card.rationale,
                 evidenceQuotes = card.evidence_quotes.GetRawText(),
                 formJson,
-                idempotencyKey = card.idempotency_key
+                idempotencyKey = card.idempotency_key,
+                proposerId,
+                meetingId = card.meeting_id,
+                utteranceId
             }, cancellationToken: ct));
 
             if (cardId is { } id)
