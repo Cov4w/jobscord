@@ -241,18 +241,23 @@ public sealed class UserRepository(NpgsqlDataSource dataSource, ITokenCipher cip
                    u.display_name AS Name,
                    COALESCE(u.avatar_url, u.github_avatar_url) AS AvatarUrl
             FROM users u
-            WHERE u.deleted_at IS NULL
-              AND u.google_id IS NOT NULL
-              AND (
-                  u.id = @CurrentUserId
-                  OR EXISTS (
-                      SELECT 1
-                      FROM workspace_members m1
-                      JOIN workspace_members m2 ON m1.workspace_id = m2.workspace_id
-                      WHERE m1.user_id = @CurrentUserId
-                        AND m2.user_id = u.id
+            WHERE (
+                  u.deleted_at IS NULL
+                  AND u.google_id IS NOT NULL
+                  AND (
+                      u.id = @CurrentUserId
+                      OR EXISTS (
+                          SELECT 1
+                          FROM workspace_members m1
+                          JOIN workspace_members m2 ON m1.workspace_id = m2.workspace_id
+                          WHERE m1.user_id = @CurrentUserId
+                            AND m2.user_id = u.id
+                      )
                   )
               )
+              -- FN-008: 팀을 나갔거나 탈퇴한 상대와의 기존 1:1 대화도 읽을 수 있어야 한다
+              OR EXISTS (SELECT 1 FROM direct_messages d WHERE d.sender_id = @CurrentUserId AND d.receiver_id = u.id)
+              OR EXISTS (SELECT 1 FROM direct_messages d WHERE d.sender_id = u.id AND d.receiver_id = @CurrentUserId)
             ORDER BY COALESCE(u.email, u.google_id, '');
             """;
 

@@ -89,7 +89,7 @@ public sealed class MessageRepository(NpgsqlDataSource dataSource) : IMessageRep
         return await conn.QuerySingleAsync<WorkspaceMessageDto>(cmd);
     }
 
-    public async Task<DirectMessageDto> CreateDirectMessageAsync(
+    public async Task<DirectMessageDto?> CreateDirectMessageAsync(
         Guid senderId,
         Guid receiverId,
         string content,
@@ -98,7 +98,16 @@ public sealed class MessageRepository(NpgsqlDataSource dataSource) : IMessageRep
         await using var conn = await dataSource.OpenConnectionAsync(ct);
         const string sql = """
             INSERT INTO direct_messages (sender_id, receiver_id, content)
-            VALUES (@SenderId, @ReceiverId, @Content)
+            SELECT @SenderId, @ReceiverId, @Content
+            WHERE EXISTS (
+                SELECT 1
+                FROM workspace_members s
+                JOIN workspace_members r ON r.workspace_id = s.workspace_id
+                JOIN workspaces w ON w.id = s.workspace_id
+                JOIN users u ON u.id = r.user_id
+                WHERE s.user_id = @SenderId AND r.user_id = @ReceiverId
+                  AND w.archived_at IS NULL AND u.deleted_at IS NULL
+            )
             RETURNING id AS Id, sender_id AS SenderId, receiver_id AS ReceiverId, content AS Content, is_read AS IsRead, created_at AS CreatedAt;
             """;
 
@@ -107,6 +116,6 @@ public sealed class MessageRepository(NpgsqlDataSource dataSource) : IMessageRep
             new { SenderId = senderId, ReceiverId = receiverId, Content = content },
             cancellationToken: ct);
 
-        return await conn.QuerySingleAsync<DirectMessageDto>(cmd);
+        return await conn.QuerySingleOrDefaultAsync<DirectMessageDto>(cmd);
     }
 }
