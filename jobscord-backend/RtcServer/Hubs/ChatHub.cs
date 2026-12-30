@@ -49,24 +49,21 @@ public sealed class ChatHub(
         _ = ambient.ForwardChatAsync(savedMsg);
     }
 
-    // 4. 유저 간 1:1 DM 전송
+    // 4. 팀원 간 1:1 DM 전송 (FN-008: 활성 공통 워크스페이스가 있는 팀원에게만, 자기 자신은 불가)
     public async Task SendDirectMessage(Guid receiverId, string content)
     {
         if (string.IsNullOrWhiteSpace(content)) return;
         ValidateContentLength(content);
+        if (receiverId == CurrentUserId) throw new HubException("INVALID_RECIPIENT");
 
         var savedDm = await messages.CreateDirectMessageAsync(
             CurrentUserId,
             receiverId,
             content,
-            Context.ConnectionAborted);
+            Context.ConnectionAborted) ?? throw new HubException("DM_NOT_ALLOWED");
 
         await Clients.User(receiverId.ToString()).SendAsync("ReceiveDirectMessage", savedDm);
-
-        if (receiverId != CurrentUserId)
-        {
-            await Clients.Caller.SendAsync("ReceiveDirectMessage", savedDm);
-        }
+        await Clients.Caller.SendAsync("ReceiveDirectMessage", savedDm);
     }
 
     private async Task EnsureWorkspaceMemberAsync(Guid workspaceId)

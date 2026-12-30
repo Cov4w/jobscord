@@ -58,7 +58,7 @@
 |[구현 완료]|GET /api/me|쿠키|— → 200 MeResponse, 클레임·사용자 없으면 401|
 |[구현 완료]|DELETE /api/me/github|쿠키|— → 204, Google 연결 조건 미충족 등 해제 실패 400|
 |[구현 완료]|POST /api/me/rtc-token|쿠키|— → 200 RtcTokenResponse|
-|[구현 완료]|GET /api/users|쿠키|— → 200 UserDto[] 본인과 같은 워크스페이스 멤버(Google 계정). [전환 예정/폐기 대상] login에 이메일이 들어 있어 응답에서 제거 필요, §3 멤버 목록으로 전환|
+|[구현 완료]|GET /api/users|쿠키|— → 200 UserDto[] 본인과 같은 워크스페이스 멤버(Google 계정), 그리고 1:1 대화 기록이 있는 과거 상대(FN-008 읽기 전용 조회용). [전환 예정/폐기 대상] login에 이메일이 들어 있어 응답에서 제거 필요, §3 멤버 목록으로 전환|
 |[구현 완료]|GET /api/workspaces|쿠키|— → 200 WorkspaceDto[] 본인 소속|
 |[구현 완료]|POST /api/workspaces|쿠키|CreateWorkspaceRequest {name, repositoryUrl?} → 200 WorkspaceDto, 생성자 자동 가입, 검증 실패 400|
 |[구현 완료]|PUT /api/workspaces/{workspaceId:guid}/repository|쿠키·멤버|UpdateWorkspaceRepositoryRequest {repositoryUrl?} → 200 WorkspaceDto, 403 비멤버, 400 URL 오류, 404 갱신 대상 없음|
@@ -328,13 +328,13 @@ RETURNING invite_id, meeting_id;
 |[구현 완료]|JoinWorkspace(Guid workspaceId)|멤버 검사 후 현재 연결을 그룹에 추가|
 |[구현 완료]|LeaveWorkspace(Guid workspaceId)|현재 연결을 그룹에서 제거|
 |[구현 완료]|SendWorkspaceMessage(Guid workspaceId, string content)|멤버 검사·저장 후 그룹에 전송|
-|[구현 완료]|SendDirectMessage(Guid receiverId, string content)|저장 후 수신자 연결들과 호출 연결에 전송, 자신에게 보내면 호출자 추가 전송 생략|
+|[구현 완료]|SendDirectMessage(Guid receiverId, string content)|활성 공통 워크스페이스 검사·저장 후 수신자 연결들과 호출 연결에 전송. 자신에게 보내면 HubException INVALID_RECIPIENT, 활성 공통 워크스페이스가 없거나 탈퇴한 상대면 DM_NOT_ALLOWED|
 |[구현 완료]|ReceiveWorkspaceMessage(WorkspaceMessageDto)|그룹 수신 {id(long), workspaceId, senderId, content, createdAt}|
 |[구현 완료]|ReceiveDirectMessage(DirectMessageDto)|DM 수신 {id(long), senderId, receiverId, content, isRead(bool), createdAt}|
 
 인증 실패 401. limit은 정수 쿼리로 기본 50, 1~100으로 보정하며 파싱 오류는 400이다. 사용자·워크스페이스는 GUID다. 전송 시 빈 값·공백은 무시한다. `MaxMessageLength = 2000`(.NET string.Length) 초과 또는 입장·단체 전송 시 비멤버이면 HubException이다.
 
-[v1.6.0 구현 예정] FN-008 · `direct_messages` 대화 생성·전송마다 양측의 공통 워크스페이스 활성 멤버십을 검사한다. 탈퇴로 공통 소속이 사라져도 기존 내역은 두 당사자만 읽기 전용으로 조회한다. 모든 1:1 DM은 Ambient 수집·M5·P0/P1·기억·검색에서 제외한다. 자신에게 전송하면 INVALID_RECIPIENT, 공통 소속이 없으면 DM_NOT_ALLOWED다.
+[구현 완료] FN-008 · `direct_messages` 대화 생성·전송마다 양측의 공통 워크스페이스 활성 멤버십을 검사한다. 탈퇴로 공통 소속이 사라져도 기존 내역은 두 당사자만 읽기 전용으로 조회한다. 모든 1:1 DM은 Ambient 수집·M5·P0/P1·기억·검색에서 제외한다. 자신에게 전송하면 INVALID_RECIPIENT, 공통 소속이 없으면 DM_NOT_ALLOWED다.
 
 [v1.6.0 구현 예정] FN-036 · 채팅에 끌어 놓은 파일은 §3 업로드 검증 후 `shared_files`에 자동 등록한다. SendWorkspaceMessage와 수신 DTO에 file_id?를 추가하고 파일만 있는 메시지도 허용한다. `workspace_messages.file_id`는 같은 워크스페이스의 `shared_files`를 복합 FK `(workspace_id, file_id)`로 참조한다. 자료실 삭제 후에도 메시지에 “삭제된 파일”을 표시한다.
 
