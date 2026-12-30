@@ -30,9 +30,9 @@ const PuzzleCards = (() => {
   };
   const CHOICES = {
     scope: [["team", "팀 일정"], ["personal", "개인 일정"]],
-    destination: [["internal", "자료실"], ["google_docs", "Google Docs"]],
+    destination: [["internal", "자료실"]],
   };
-  const SERVICE = { internal: "Puzzle", google_calendar: "Google Calendar", google_docs: "Google Docs", github: "GitHub" };
+  const SERVICE = { internal: "Puzzle", google_calendar: "Google Calendar", github: "GitHub" };
 
   // ── 날짜 (비표준 문자열에도 RangeError 없이 안전하게 폴백) ──
   const pad = (n) => String(n).padStart(2, "0");
