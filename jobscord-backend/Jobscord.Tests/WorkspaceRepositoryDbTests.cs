@@ -132,7 +132,7 @@ public sealed class WorkspaceRepositoryDbTests : IAsyncLifetime
         var stranger = await User("stranger@x.com", "모르는 사람");
         await Befriend(me, "friend@x.com", friend);
 
-        var controller = new WorkspacesController(repo, null!, null!, contacts) { ControllerContext = MeControllerTests.Context(me) };
+        var controller = new WorkspacesController(repo, null!, null!, contacts, null!) { ControllerContext = MeControllerTests.Context(me) };
         var body = Json(await controller.Create(new("캡스톤", null, [friend, stranger, me, friend]), default));
         var id = body.GetProperty("id").GetGuid();
 

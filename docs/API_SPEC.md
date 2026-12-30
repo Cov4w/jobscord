@@ -110,7 +110,7 @@
 |[구현 완료]|POST W/reissue-requests/{requestId}/approve|PM → 새 초대 발급, 이전 링크 무효|
 |[구현 완료]|POST /api/invites/{inviteId}/join-requests|로그인 사용자, 유효 링크 → 202 {request_id}, 멤버 권한 보류|
 |[구현 완료]|POST W/join-requests/{requestId}/approve|PM 최종 승인 → {user_id}, 가입 확정|
-|[v1.5.3 구현 예정]|PUT W/pms|PM {user_ids:[한 명]} → {user_ids:[한 명]}. PM은 항상 1명이며 기존 PM은 일반 멤버가 된다. 0명·2명 이상 400 SINGLE_PM_REQUIRED. 현재 코드는 여러 명을 허용하고 과반수 규칙을 검사하므로 수정 필요|
+|[구현 완료]|PUT W/pms|PM {user_ids:[한 명]} → {user_ids:[한 명]}. PM은 항상 1명이며 기존 PM은 일반 멤버가 된다. 0명·2명 이상 400 SINGLE_PM_REQUIRED. PM이 바뀌면 커밋 후 PmChanged 통지|
 |[구현 완료]|POST W/archive|PM, 완료 상태 {category} → {workspace_id, category}|
 |[구현 완료]|GET /api/me/archives|category? → 본인 완료 워크스페이스 목록|
 
@@ -349,7 +349,7 @@ RETURNING invite_id, meeting_id;
 |[v1.5.1 구현 예정]|호출 EndMeeting(meetingId)|시작자 전용. 시작자 이탈·연결 장애 시 PM이 강제 종료하거나 종료 권한을 인계받는다. Closing 진입 한 번|
 |[v1.5.3 구현 예정]|수신 ParticipantChanged(meeting_id, participants[])|참여자 접속 상태 통지|
 |[v1.6.0 폐기 예정]|수신 RoomAnswerChunk(request_id, message_id, index, text), RoomAnswerCompleted(message)|채팅 `@puzzle` 답변. 해당 워크스페이스 채팅 그룹 전체, 채팅 허브로 전달|
-|[v1.5.3 구현 예정]|수신 PmChanged(workspace_id, user_id)|PM 위임 통지|
+|[구현 완료]|수신 PmChanged(workspace_id, user_id)|PM 위임 통지. 워크스페이스 그룹 전체, user_id는 새 PM. 채팅 허브로 전달|
 |[v1.6.0 폐기 예정]|수신 ContactRequestReceived(request_id)|친구 요청 수신자|
 |[v1.6.0 폐기 예정]|수신 InvitationReceived(invitation_id)|팀 초대 수신자|
 |[v1.5.2 구현 예정]|수신 TodoChanged(todo_id)|담당자에게 완료·해제 등 변경 통지|
@@ -391,6 +391,7 @@ RETURNING invite_id, meeting_id;
 |[구현 완료]|Ambient → MainServer GET /internal/ai-cards/pending?workspace_id=&source_type=|최근 10분 열린 pending 카드 목록 (출처 격리·멀티턴 병합용)|
 |[구현 완료]|Ambient → MainServer POST /internal/ai-cards|ApprovalCard[] → 신규 INSERT 또는 merge_card_id+expected_version+source_type 조건부 UPDATE ({inserted, merged})|
 |[구현 완료]|MainServer → RtcServer POST /internal/events/ai-cards|워크스페이스 그룹에 ReceiveAiCardCreated SignalR 즉시 푸시|
+|[구현 완료]|MainServer → RtcServer POST /internal/events/pm-changed|{workspace_id, user_id} → 202, 워크스페이스 그룹에 PmChanged SignalR 푸시|
 |[구현 완료]|Ambient → PC2 POST /v1/chat/completions|OpenAI 호환 Stateless 추론 (thinking=true 유지, PC2 전용 45초 타임아웃)|
 
 ```json

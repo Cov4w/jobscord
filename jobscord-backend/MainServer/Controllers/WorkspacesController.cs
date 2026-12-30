@@ -2,6 +2,7 @@ using Jobscord.Shared.Repositories;
 using Jobscord.Shared.Security;
 using MainServer.Models;
 using MainServer.Repositories;
+using MainServer.Services;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -14,7 +15,8 @@ public sealed class WorkspacesController(
     IWorkspaceRepository workspaces,
     IWorkspaceMembershipRepository membership,
     IHostEnvironment environment,
-    IContactRepository contacts) : ControllerBase
+    IContactRepository contacts,
+    IRtcEventPublisher rtcEvents) : ControllerBase
 {
     private const int MaxWorkspaceNameLength = 50;
     private const int MaxRepositoryUrlLength = 500;
@@ -132,6 +134,14 @@ public sealed class WorkspacesController(
         if (req.UserIds is null) return BadRequest();
         var ids = req.UserIds.Distinct().ToArray();
         var error = await workspaces.UpdatePmsAsync(workspaceId, Actor, ids, ct);
+        // FN-003 PM 위임 통지. [Mutation]이 커밋한 뒤에 보내야 하므로 응답이 끝난 다음 보낸다.
+        // 자기 자신을 지정하면 바뀐 것이 없고, 커밋에 실패하면 500이라 보내지 않는다.
+        if (error is null && ids[0] != Actor)
+            Response.OnCompleted(() =>
+            {
+                if (Response.StatusCode == StatusCodes.Status200OK) _ = rtcEvents.PmChangedAsync(workspaceId, ids[0]);
+                return Task.CompletedTask;
+            });
         return error switch
         {
             "FORBIDDEN" => Forbid(),
