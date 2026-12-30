@@ -54,6 +54,7 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
         Assert.Contains("000_base_schema.sql", firstRun);
         Assert.Contains("006_erd_v1_5_6_tables.sql", firstRun);
         Assert.Contains("008_drop_unused_duplicate_columns.sql", firstRun);
+        Assert.Contains("009_v1_6_0_schema.sql", firstRun);
 
         var secondRun = await SqlMigrationRunner.ApplyAsync(source!, sqlDirectory: sqlDir);
         Assert.Empty(secondRun);
@@ -62,19 +63,24 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
         var tables = (await conn.QueryAsync<string>(
             "SELECT tablename FROM pg_tables WHERE schemaname = 'public';")).ToHashSet();
 
-        // ERD v1.5.6 28개 테이블 + 운영 보조 테이블(api_mutations, workspace_invite_reissue_requests, schema_migrations)
+        // ERD v1.6.0 신설 테이블(4개 + ml_gold_labels) + 기존 테이블(폐기 5테이블은 010에서 DROP 예정)
         Assert.Contains("users", tables);
         Assert.Contains("workspaces", tables);
         Assert.Contains("workspace_members", tables);
         Assert.Contains("channels", tables);
         Assert.Contains("meetings", tables);
         Assert.Contains("meeting_utterances", tables);
+        Assert.Contains("meeting_guest_invites", tables);
+        Assert.Contains("approval_card_consents", tables);
+        Assert.Contains("notifications", tables);
+        Assert.Contains("user_notification_settings", tables);
+        Assert.Contains("ml_gold_labels", tables);
         Assert.Contains("schedules", tables);
         Assert.Contains("todos", tables);
         Assert.Contains("documents", tables);
         Assert.Contains("shared_files", tables);
         Assert.Contains("schema_migrations", tables);
-        Assert.True(tables.Count >= 31, $"Expected at least 31 tables, got {tables.Count}");
+        Assert.True(tables.Count >= 36, $"Expected at least 36 tables, got {tables.Count}");
 
         var columns = (await conn.QueryAsync<string>("""
             SELECT table_name || '.' || column_name
@@ -94,7 +100,12 @@ public sealed class SqlMigrationRunnerDbTests : IAsyncLifetime
             "approval_cards.action_type", "approval_cards.form_json", "approval_cards.source_ids",
             "approval_cards.status", "approval_cards.execution_status", "external_sync_jobs.tool_name", "external_sync_jobs.status",
             "workspace_members.is_pm", "workspace_members.role", "workspaces.archived_at", "workspaces.status",
-            "workspaces.completed_at", "contact_requests.recipient_email", "contact_requests.recipient_id"
+            "workspaces.completed_at", "contact_requests.recipient_email", "contact_requests.recipient_id",
+            "shared_files.deleted_at", "workspace_messages.file_id", "meeting_utterances.source_version",
+            "approval_cards.proposer_id", "approval_cards.consent_round",
+            "meeting_guest_invites.token_hash", "notifications.dedup_key",
+            "user_notification_settings.approval_consent", "approval_card_consents.decision",
+            "ml_gold_labels.user_decision"
         ];
         Assert.All(removed, column => Assert.DoesNotContain(column, columns));
         Assert.All(retained, column => Assert.Contains(column, columns));
